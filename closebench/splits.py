@@ -63,7 +63,7 @@ def materialize(name, data_dir, nonce=None, per_set=None, set_ids=None, quiet=Tr
     """
     layout = plan(name, nonce, per_set, set_ids)
     tag = name if name == "dev" else f"{name}-{_slug(layout[next(iter(layout))]['salt'])}"
-    root = Path(data_dir) / tag
+    root = (Path(data_dir) / tag).resolve()
     companies = {}
     for k, part in layout.items():
         spec = sets.get(k)

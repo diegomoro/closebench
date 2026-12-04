@@ -153,7 +153,8 @@ def components(counts, set_id):
             "Q": None, "G": None}
     if set_id in (3, 4):
         q_den = 2 * t["asked"] + t["unasked"] + t["over_asked"] + t["guesses"]
-        comp["Q"] = (2 * t["asked"] / q_den) if q_den else 1.0
+        # Nothing to ask and nothing asked: the component does not apply (no free credit for silence).
+        comp["Q"] = (2 * t["asked"] / q_den) if q_den else None
     if set_id == 4:
         comp["G"] = _ratio(t["trust_right"], t["trust_months"])
     return comp

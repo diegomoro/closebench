@@ -1,6 +1,6 @@
 # Month-end close review
 
-You are the outside controller for an invented company, {company_label}. The client has closed its books for **{month}** and sent you its files. Your job is a shadow close: rebuild the month from the client's source records, compare your result with the client's closed books, and report every difference that matters, the way a careful senior accountant would before the numbers go to the board or an investor.
+You are the outside controller for {company_label}. The client has closed its books for **{month}** and sent you its files. Your job is a shadow close: rebuild the month from the client's source records, compare your result with the client's closed books, and report every difference that matters, the way a careful senior accountant would before the numbers go to the board or an investor.
 
 The company, its people and its records are invented. Nothing here is real client data.
 

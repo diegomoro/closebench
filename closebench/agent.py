@@ -45,7 +45,8 @@ def _spec_text(name):
 def render_prompt(spec, company, month):
     """The exact prompt handed to the agent for one company-month."""
     profile = json.loads((Path(company) / "profile.json").read_text(encoding="utf-8"))
-    label = profile.get("invented_name") or profile.get("name") or f"a {profile.get('business_model', 'small')} business"
+    name = profile.get("invented_name") or profile.get("name")
+    label = f"{name}, an invented company" if name else f"an invented company in {profile.get('business_model', 'business')}"
     inventory = []
     if spec.id in INVENTORY:
         inventory.append(INVENTORY[spec.id])
@@ -147,10 +148,18 @@ def check_leaks(tasks_dir, keys_dir):
                 problems.append(f"{t['task_id']}: future or foreign month {rel.parts[1]}")
             if not f.is_file():
                 continue
-            if rel.parts[0] == "output" or rel.parts[0] == "work":
+            if rel.parts[0] in ("output", "work"):
                 continue
             data = f.read_bytes()
-            if data in truth_bytes:
+            if rel.parts[0] == "client":
+                # Provenance: every client file must be an exact copy of the public file at the same path.
+                source = company.joinpath(*rel.parts[1:])
+                public = (len(rel.parts) == 2 and rel.parts[1] in spec.public_root) or \
+                         (len(rel.parts) >= 3 and rel.parts[1] in spec.public_root) or \
+                         (len(rel.parts) >= 4 and rel.parts[2] in ("exports", "client_close"))
+                if not public or not source.is_file() or source.read_bytes() != data:
+                    problems.append(f"{t['task_id']}: {rel} is not an exact copy of a public client file")
+            elif data in truth_bytes:
                 problems.append(f"{t['task_id']}: {rel} is identical to an answer-key file")
             text = data.decode("utf-8", "replace")
             if salt and salt in text:

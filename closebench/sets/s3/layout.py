@@ -52,7 +52,7 @@ def rate(n, basis):
 
 def dump(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":"))+"\n", encoding="utf-8")
+    path.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":"))+"\n", encoding="utf-8", newline="\n")
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))

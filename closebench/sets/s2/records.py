@@ -23,7 +23,7 @@ CHART = {
 JCOL = "journal_id entity date source memo account debit_cents credit_cents".split()
 
 def jwrite(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=True, separators=(",", ":"))+"\n", encoding="utf-8")
+    path.write_text(json.dumps(data, ensure_ascii=True, separators=(",", ":"))+"\n", encoding="utf-8", newline="\n")
 
 def jread(path):
     return json.loads(path.read_text(encoding="utf-8"))
