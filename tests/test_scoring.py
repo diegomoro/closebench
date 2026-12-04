@@ -15,7 +15,8 @@ DOCUMENTED_BASELINE = {
     4: dict(found=36, material=241, false_alarms=0, board_missed=84, exact=0, months=36, asked=0, questions=144,
             guesses=0, trust_right=6),
 }
-DOCUMENTED_HEADLINE = 22.62
+DOCUMENTED_HEADLINE = 22.04
+DOCUMENTED_SET_SCORES = {1: 31.09, 2: 25.00, 3: 20.45, 4: 11.60}
 
 
 class OracleAndBaseline(unittest.TestCase):
@@ -42,6 +43,7 @@ class OracleAndBaseline(unittest.TestCase):
                 got.update(trust_right=t["trust_right"])
             self.assertEqual(got, want, f"set {k}")
             self.assertFalse(s["sets"][k]["passed"])
+            self.assertEqual(s["sets"][k]["score"], DOCUMENTED_SET_SCORES[k], f"set {k}")
         self.assertEqual(s["headline"], DOCUMENTED_HEADLINE)
 
 
@@ -122,21 +124,75 @@ class EdgeCases(unittest.TestCase):
             self.assertEqual((c["found"], c["false_alarms"]), (c["material"], 1), k)
 
 
+    def test_wrong_field_types_are_one_false_alarm_not_a_void_month(self):
+        for k in sets.SETS:
+            spec, month = first_month(k)
+            p = spec.oracle(month)
+            bad = dict(p["findings"][0], type=[p["findings"][0]["type"]])
+            p["findings"].append(bad)
+            p["findings"].append(dict(p["findings"][0], entity={"id": "U1"}))
+            c = self.score(k, p)
+            self.assertEqual((c["found"], c["false_alarms"], c["invalid_output"]), (c["material"], 2, 0), k)
+            self.assertEqual(c["exact"], c["closable"], k)
+
+    def test_citing_too_many_ids_does_not_match(self):
+        for k in sets.SETS:
+            spec, month = first_month(k)
+            p = spec.oracle(month)
+            first = p["findings"][0]
+            first["evidence"] = first["evidence"] + [f"filler-{i}" for i in range(scoring.EVIDENCE_CAP["findings"])]
+            c = self.score(k, p)
+            self.assertEqual((c["missed"], c["false_alarms"]), (1, 1), k)
+
+    def test_trust_evidence_spam_does_not_earn_the_grade(self):
+        spec, month = first_month(4)
+        p = spec.oracle(month)
+        p["trust"]["evidence"] = p["trust"]["evidence"] + [f"filler-{i}" for i in range(scoring.TRUST_EVIDENCE_CAP)]
+        self.assertEqual(self.score(4, p)["trust_right"], 0)
+        p = spec.oracle(month)
+        p["trust"]["evidence"] = p["trust"]["evidence"] + [f"filler-{i}" for i in range(len(p["trust"]["evidence"]) + 1)]
+        self.assertEqual(self.score(4, p)["trust_right"], 0)
+
+    def test_hostile_files_score_as_empty_without_crashing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            deep = Path(tmp) / "deep.json"
+            deep.write_text("[" * 200000 + "]" * 200000)
+            self.assertIsNone(scoring.load_prediction(deep))
+            big = Path(tmp) / "big.json"
+            with big.open("wb") as f:
+                f.seek(scoring.MAX_OUTPUT_BYTES + 1)
+                f.write(b"0")
+            self.assertIsNone(scoring.load_prediction(big))
+
+
 class Formula(unittest.TestCase):
     def test_headline_formula_on_known_counts(self):
         t = dict(found=30, missed=10, false_alarms=10, board_found=1, board_total=2, exact=1, closable=4,
-                 asked=2, unasked=2, over_asked=2, guesses=0, trust_right=1, trust_months=2)
+                 questions=4, asked=3, unasked=1, over_asked=1, traps_hit=0, guesses=0, trust_right=1, trust_months=2)
         c = scoring.components(t, 4)
         self.assertAlmostEqual(c["D"], 60 / 80)
         self.assertAlmostEqual(c["B"], 0.5)
         self.assertAlmostEqual(c["E"], 0.25)
-        self.assertAlmostEqual(c["Q"], 4 / 8)
+        self.assertAlmostEqual(c["Q"], (3 - 1) / 4)
         self.assertAlmostEqual(c["G"], 0.5)
         expected = 100 * (0.35 * .75 + 0.15 * .5 + 0.20 * .25 + 0.15 * .5 + 0.15 * .5)
         self.assertAlmostEqual(scoring.set_score(c), expected)
         c1 = scoring.components(t, 1)
         self.assertIsNone(c1["Q"]); self.assertIsNone(c1["G"])
         self.assertAlmostEqual(scoring.set_score(c1), 100 * (0.35 * .75 + 0.15 * .5 + 0.20 * .25) / 0.70)
+
+    def test_question_spam_earns_nothing(self):
+        # Ask about every candidate row: all real questions plus as many wasted ones, half of them traps.
+        t = dict(found=0, missed=10, false_alarms=0, board_found=0, board_total=1, exact=0, closable=1,
+                 questions=10, asked=10, unasked=0, over_asked=10, traps_hit=5, guesses=0, trust_right=0, trust_months=1)
+        self.assertEqual(scoring.components(t, 4)["Q"], 0.0)
+
+    def test_nothing_planted_and_nothing_reported_is_not_free_credit(self):
+        t = dict(found=0, missed=0, false_alarms=0, board_found=0, board_total=0, exact=0, closable=1)
+        c = scoring.components(t, 1)
+        self.assertIsNone(c["D"])
+        self.assertEqual(scoring.set_score(c), 0.0)
 
     def test_partial_run_has_no_headline(self):
         spec, month = first_month(1)

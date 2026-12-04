@@ -60,7 +60,7 @@ def build(book, kind, difficulty, rng, old_rate, new_rate):
         current_rate = new_rate if index>3 or (index==3 and day>=15) else old_rate
         leg = posting(kind, units, rate, extra, current_rate)
         totals[b].update(leg)
-        if n==0 and index>=2 and (int(book.prefix.split('-')[0])+index)%3 != 1:
+        if n==0 and index>=2 and (book.k['mix']+index)%3 != 1:
             # Only the first ticket was mishandled. Its equal-value neighbour was booked correctly.
             value = units*rate
             special_delta = [pair('2210','1150',extra),pair('1110','1100',rated(value,current_rate)),

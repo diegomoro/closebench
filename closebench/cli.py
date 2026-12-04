@@ -30,7 +30,14 @@ def _split_args(p, default="dev"):
 
 
 def _materialize(a):
+    if a.split == "test" and len(str(a.nonce or "").strip()) < splits.MIN_NONCE_LENGTH:
+        raise ValueError(f"A test round needs a secret nonce of at least {splits.MIN_NONCE_LENGTH} characters. "
+                         "Make one with `python -m closebench nonce new`.")
     return splits.materialize(a.split, a.data, a.nonce, a.per_set, _sets_arg(a.sets))
+
+
+def _plural(n, word):
+    return f"{n} {word}" + ("" if n == 1 else "s")
 
 
 def _print_summary(label, summary):
@@ -91,9 +98,10 @@ def cmd_score(a):
 
 def cmd_agent_stage(a):
     record = _materialize(a)
-    manifest = agent.stage_batch(record, a.tasks, a.keys, per_set=a.tasks_per_set, sample_seed=a.sample_seed)
+    manifest = agent.stage_batch(record, a.tasks, a.keys, per_set=a.tasks_per_set, sample_seed=a.sample_seed,
+                                 allow_same_company=a.allow_same_company)
     problems = agent.check_leaks(a.tasks, a.keys)
-    print(f"Staged {len(manifest['tasks'])} tasks in {a.tasks}")
+    print(f"Staged {_plural(len(manifest['tasks']), 'task')} in {a.tasks}")
     print(f"Answer mapping in {Path(a.keys) / 'manifest.json'}. Keep that folder away from the agent.")
     if problems:
         print("LEAK CHECK FAILED:")
@@ -117,6 +125,19 @@ def cmd_agent_score(a):
     summary = agent.score_batch(a.tasks, a.keys, a.results, a.label, meta)
     _print_summary(a.label, summary)
     print(f"\nScoreboard: {Path(a.results) / a.label / 'SCOREBOARD.md'}")
+
+
+def cmd_nonce_new(a):
+    nonce = splits.new_nonce()
+    print(f"nonce:      {nonce}")
+    print(f"commitment: {splits.commitment(nonce)}")
+    print("Publish only the commitment when the round opens. Keep the nonce secret until every output is frozen.")
+
+
+def cmd_nonce_verify(a):
+    if splits.commitment(a.nonce.strip()) != a.commitment.strip().lower():
+        sys.exit("The nonce does not match the commitment.")
+    print("The nonce matches the commitment.")
 
 
 def cmd_agent_prompt(a):
@@ -169,8 +190,11 @@ def build_parser():
     _split_args(st)
     st.add_argument("--tasks", required=True, type=Path, help="New, empty folder for the task folders (hand this to the agent).")
     st.add_argument("--keys", required=True, type=Path, help="Separate folder for the private task manifest.")
-    st.add_argument("--tasks-per-set", type=int, help="Company-months per set (default: all).")
-    st.add_argument("--sample-seed", type=int, default=0, help="Seed for choosing company-months when sampling.")
+    st.add_argument("--tasks-per-set", type=int, help="Tasks per set (default: one per company in the split).")
+    st.add_argument("--sample-seed", type=int, default=0, help="Seed for choosing each company's month and the sample.")
+    st.add_argument("--allow-same-company", action="store_true",
+                    help="Stage every scored month of each company. Later months show corrections to earlier ones, "
+                         "so then every task must run in its own sandbox.")
     st.set_defaults(func=cmd_agent_stage)
     ck = asub.add_parser("check", help="Check staged task folders for answer-key leaks.")
     ck.add_argument("--tasks", required=True, type=Path)
@@ -185,6 +209,15 @@ def build_parser():
     sa.add_argument("--harness", help="Agent harness or tool setup, recorded with the score.")
     sa.add_argument("--notes", help="Free-text notes recorded with the score.")
     sa.set_defaults(func=cmd_agent_score)
+    n = sub.add_parser("nonce", help="Make or check a test-round nonce (commit-reveal).")
+    nsub = n.add_subparsers(dest="nonce_command", required=True)
+    nn = nsub.add_parser("new", help="Print a fresh 128-bit nonce and its public commitment.")
+    nn.set_defaults(func=cmd_nonce_new)
+    nv = nsub.add_parser("verify", help="Check a revealed nonce against the published commitment.")
+    nv.add_argument("--nonce", required=True)
+    nv.add_argument("--commitment", required=True)
+    nv.set_defaults(func=cmd_nonce_verify)
+
     pr = asub.add_parser("prompt", help="Print the agent prompt for a sample dev task of a set.")
     pr.add_argument("--set", required=True, type=int, choices=sorted(sets.SETS))
     pr.add_argument("--month")
@@ -195,4 +228,7 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    args.func(args)
+    try:
+        args.func(args)
+    except (ValueError, FileExistsError, FileNotFoundError) as e:
+        sys.exit(f"closebench: {e}")

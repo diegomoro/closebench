@@ -7,6 +7,7 @@ to company lives in a separate keys folder that must stay out of the agent's rea
 import hashlib
 import json
 import random
+import secrets
 import shutil
 from pathlib import Path
 
@@ -76,11 +77,17 @@ def _inside(a, b):
     return a == b or b in a.parents
 
 
-def stage_batch(plan_record, tasks_dir, keys_dir, per_set=None, sample_seed=0, batch_nonce=None):
+def stage_batch(plan_record, tasks_dir, keys_dir, per_set=None, sample_seed=0, batch_nonce=None,
+                allow_same_company=False):
     """Stage agent tasks for a materialized split.
 
-    per_set limits the number of company-months per set (chosen with a seeded shuffle, spread over companies
-    and months). The manifest that maps tasks to companies is written to keys_dir, never to tasks_dir.
+    By default each company appears once per batch, at one scored month picked with a seeded draw. A later
+    month of the same company carries corrections to the earlier month (prior adjustments, opening reviews,
+    posted reviews), so two months of one company side by side would leak each other's answers.
+    allow_same_company=True stages every scored month; then every task must run in its own sandbox.
+
+    per_set limits the number of tasks per set (chosen with a seeded shuffle). The manifest that maps tasks
+    to companies is written to keys_dir, never to tasks_dir.
     """
     tasks_dir, keys_dir = Path(tasks_dir), Path(keys_dir)
     if _inside(tasks_dir, keys_dir) or _inside(keys_dir, tasks_dir):
@@ -90,12 +97,16 @@ def stage_batch(plan_record, tasks_dir, keys_dir, per_set=None, sample_seed=0, b
         raise ValueError("Keep the tasks folder apart from the generated data folder.")
     if tasks_dir.exists() and any(tasks_dir.iterdir()):
         raise FileExistsError(f"{tasks_dir} is not empty. Stage each batch into a new folder.")
-    batch_nonce = batch_nonce or hashlib.sha256(f"{plan_record['salt']}|{sample_seed}".encode()).hexdigest()[:16]
+    # Random by default, so task IDs cannot be mapped back to companies even on the public dev split.
+    batch_nonce = batch_nonce or secrets.token_hex(8)
     rng = random.Random(f"closebench-sample|{sample_seed}")
     entries = []
     for key, part in plan_record["sets"].items():
         spec = sets.get(key)
-        pairs = [(Path(c), m) for m in spec.scored_months for c in part["paths"]]
+        if allow_same_company:
+            pairs = [(Path(c), m) for m in spec.scored_months for c in part["paths"]]
+        else:
+            pairs = [(Path(c), rng.choice(spec.scored_months)) for c in part["paths"]]
         if per_set is not None and per_set < len(pairs):
             rng.shuffle(pairs)
             pairs = sorted(pairs[:per_set], key=lambda p: (p[0].name, p[1]))
@@ -104,11 +115,13 @@ def stage_batch(plan_record, tasks_dir, keys_dir, per_set=None, sample_seed=0, b
             folder = tasks_dir / tid
             harness.stage(spec, company, folder / "client", month)
             (folder / "output").mkdir(parents=True)
+            (folder / "work").mkdir()
             (folder / "PROMPT.md").write_text(render_prompt(spec, company, month), encoding="utf-8")
             entries.append(dict(task_id=tid, set=spec.id, company=company.name, month=month, company_path=str(company)))
     keys_dir.mkdir(parents=True, exist_ok=True)
     manifest = dict(split=plan_record["split"], salt=plan_record["salt"], data_root=str(data_root),
-                    tasks_dir=str(tasks_dir.resolve()), batch_nonce=batch_nonce, tasks=entries)
+                    tasks_dir=str(tasks_dir.resolve()), batch_nonce=batch_nonce,
+                    same_company_allowed=bool(allow_same_company), tasks=entries)
     (keys_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
@@ -123,6 +136,13 @@ def check_leaks(tasks_dir, keys_dir):
     manifest = json.loads((keys_dir / "manifest.json").read_text(encoding="utf-8"))
     problems = []
     salt = manifest.get("salt")
+    by_company = {}
+    for t in manifest["tasks"]:
+        by_company.setdefault((t["set"], t["company"]), []).append(t["task_id"])
+    for (set_id, _), ids in sorted(by_company.items()):
+        if len(ids) > 1 and not manifest.get("same_company_allowed"):
+            problems.append(f"{', '.join(ids)}: months of one company in one batch; each would see the other's "
+                            "later corrections")
     for t in manifest["tasks"]:
         spec = sets.get(t["set"])
         folder, company = tasks_dir / t["task_id"], Path(t["company_path"])
@@ -141,7 +161,7 @@ def check_leaks(tasks_dir, keys_dir):
                 problems.append(f"{t['task_id']}: link {rel}")
             if any(part.lower() in PRIVATE_NAMES for part in rel.parts):
                 problems.append(f"{t['task_id']}: evaluator name in {rel}")
-            if f.suffix.lower() in {".py", ".pyc", ".pyo"}:
+            if f.suffix.lower() in {".py", ".pyc", ".pyo"} and rel.parts[0] not in ("output", "work"):
                 problems.append(f"{t['task_id']}: code file {rel}")
             if len(rel.parts) >= 2 and rel.parts[0] == "client" and _looks_like_month(rel.parts[1]) \
                     and rel.parts[1] not in allowed_months:
@@ -192,28 +212,30 @@ def score_batch(tasks_dir, keys_dir, results_dir, label, meta=None):
     """Score every task's output/findings.json. Missing outputs score as empty submissions."""
     tasks_dir, keys_dir = Path(tasks_dir), Path(keys_dir)
     manifest = json.loads((keys_dir / "manifest.json").read_text(encoding="utf-8"))
-    rows, per_task = [], []
+    rows, per_task, predictions = [], [], {}
     for t in manifest["tasks"]:
         out = tasks_dir / t["task_id"] / "output" / "findings.json"
         prediction = scoring.load_prediction(out)
         row = scoring.score_month(t["set"], Path(t["company_path"]) / t["month"], prediction)
         row["task_id"] = t["task_id"]
         rows.append(row)
+        predictions[t["task_id"]] = prediction
         per_task.append(dict(task_id=t["task_id"], set=t["set"], company=t["company"], month=t["month"],
-                             submitted=out.is_file(), **row["counts"]))
+                             submitted=prediction is not None, **row["counts"]))
     summary = scoring.summarize(rows)
     dest = Path(results_dir) / label
     if dest.exists():
         shutil.rmtree(dest)
-    meta = dict(meta or {}, tasks=len(rows), submitted=sum(p["submitted"] for p in per_task),
-                split=manifest["split"], batch_nonce=manifest["batch_nonce"])
+    meta = dict(dict(model=None, harness=None, notes=None), **(meta or {}), tasks=len(rows),
+                submitted=sum(p["submitted"] for p in per_task), split=manifest["split"],
+                batch_id=manifest["batch_nonce"])
     harness.write_results(dest, label, dict(split=manifest["split"]), rows, summary, meta=meta)
-    for t in manifest["tasks"]:
-        src = tasks_dir / t["task_id"] / "output" / "findings.json"
-        if src.is_file():
-            target = dest / "outputs" / t["task_id"] / "findings.json"
+    for task, prediction in predictions.items():
+        # Write what was parsed, never the file itself: an output that is a link or a huge file is not copied.
+        if prediction is not None:
+            target = dest / "outputs" / task / "findings.json"
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, target)
+            target.write_text(json.dumps(prediction, indent=1) + "\n", encoding="utf-8")
     (dest / "tasks.json").write_text(json.dumps(per_task, indent=1) + "\n", encoding="utf-8")
     return summary
 

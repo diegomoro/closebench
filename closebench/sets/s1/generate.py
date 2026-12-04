@@ -1,5 +1,6 @@
 """Generate three monthly export packs and independently apply errors to their closed books."""
 import calendar
+import hashlib
 import random
 from collections import defaultdict
 from datetime import date, timedelta
@@ -51,12 +52,14 @@ def generate(seed, difficulty, parent, salt=None):
     r = random.Random(seed if salt is None else f"closebench-salt:{salt}:{seed}")
     cid = f"sim-{seed}-d{difficulty}"
     folder = Path(parent)/cid
+    # Salted (test) companies get an opaque public ID so the seed never appears in client files.
+    shown = seed if salt is None else int(hashlib.sha256(f"closebench-id:{salt}:{seed}:{difficulty}".encode()).hexdigest(), 16) % 10000
     entities = [f"U{i+1}" for i in range(1 + (difficulty>=3) + (difficulty==5))]
     wallets = difficulty >= 4
     foreign = difficulty >= 3
-    name = r.choice(["Vezru","Tovru","Nizvo","Ulvri","Mavro"]) + r.choice(["qessa","pelta","vexa","nori"]) + f"-{abs(seed):04}"
+    name = r.choice(["Vezru","Tovru","Nizvo","Ulvri","Mavro"]) + r.choice(["qessa","pelta","vexa","nori"]) + f"-{abs(shown):04}"
     model = r.choice(["Hosted simulation tools", "Subscription design libraries", "Hosted scheduling software"])
-    profile = dict(company_id=cid, invented_name=name, business_model=model, entities=entities,
+    profile = dict(company_id=cid if salt is None else f"sim-{shown:04}", invented_name=name, business_model=model, entities=entities,
         currencies=["USD","EUR"] if foreign else ["USD"], functional_currency="USD",
         systems_used=["bank","card","processor","billing","payables","payroll"] +
         (["wallet"] if wallets else []) + (["fx","intercompany"] if foreign else []), difficulty=difficulty,

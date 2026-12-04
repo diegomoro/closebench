@@ -1,5 +1,6 @@
 """Generate three consecutive closes for an invented business."""
 from collections import Counter, defaultdict
+import hashlib
 import random
 from pathlib import Path
 from .records import CHART, ENTITY, JCOL, MODELS, clean, cread, cwrite, jwrite, trial
@@ -43,6 +44,8 @@ def generate(seed,difficulty,directory,salt=None):
     model = MODELS[(seed-1)%5]
     company_id = f"case-{seed}-d{difficulty}"
     dest = Path(directory)/company_id
+    # Salted (test) companies get an opaque public ID so the seed never appears in client files.
+    shown = seed if salt is None else int(hashlib.sha256(f"closebench-id:{salt}:{seed}:{difficulty}".encode()).hexdigest(), 16) % 10000
     dest.mkdir(parents=True,exist_ok=True)
     months = ("2034-04","2034-05","2034-06")
     policy = ["Accrual basis in USD from inception. Each month opens after the prior close corrections. Balances accumulate within the fiscal year.",
@@ -50,7 +53,7 @@ def generate(seed,difficulty,directory,salt=None):
               "Short-term convertible notes carry at face, bear no cash interest and have no separately valued conversion feature in this exercise. The term loan pays monthly interest at 1% of opening principal.",
               "Accrue certified payroll and vested incentives when earned. A payroll provider receives the full wage funding next month. Incentives settle after the quarter.",
               "Written founder advances are repayable the following month. Record premiums for one month as insurance expense.",POLICY[model]]
-    jwrite(dest/"profile.json",dict(company_id=company_id,invented_name=["Vensharo","Polvexa","Yundrilo","Kezvatra","Ombrivex"][(seed-1)%5]+f" {seed}",
+    jwrite(dest/"profile.json",dict(company_id=company_id if salt is None else f"case-{shown:04}",invented_name=["Vensharo","Polvexa","Yundrilo","Kezvatra","Ombrivex"][(seed-1)%5]+f" {shown}",
            business_model=model,entities=[ENTITY],currencies=["USD"],functional_currency="USD",
            systems_used=["bank","payroll provider","payables",model],difficulty=difficulty,policies=policy))
     state,opening = {},{}

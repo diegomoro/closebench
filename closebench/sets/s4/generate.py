@@ -9,12 +9,34 @@ from .common import CHART, ENTITY, MONTHS, balance, dump, level, pair, subtract,
 from .casework import CASES, build as casework
 from .operations import MODELS, build as operating
 
+KNOBS = ("mix", "supplier", "swap", "accrual", "estimate", "flag", "variant", "size", "kind", "rate", "casework", "low")
+TAG_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"
+
+
+def knobs(seed, difficulty, salt):
+    """Every structural choice that the source derives from the seed.
+
+    Unsalted (the dev split and the source gym) every knob is the seed itself, so output is byte-identical
+    to the source. Salted (test rounds) each knob is an independent draw from a salted generator, and row IDs
+    use an opaque letter tag, so knowing the seed tells nothing about the key.
+    """
+    if salt is None:
+        k = dict.fromkeys(KNOBS, seed)
+        k["tag"] = f"{seed:03}"
+        return k
+    rng = random.Random(f"closebench-knobs:{salt}:{seed}:{difficulty}")
+    k = {name: rng.randrange(1000, 10000) for name in KNOBS}
+    k["tag"] = "".join(rng.choice(TAG_ALPHABET) for _ in range(4))
+    return k
+
+
 class Month:
-    def __init__(self, company, seed, index, true, client, threshold):
+    def __init__(self, company, k, index, true, client, threshold):
         self.month, self.index = MONTHS[index], index
         self.path = company/self.month
         self.exp, self.close = self.path/"exports", self.path/"client_close"
-        self.prefix = f"{seed:03}-{self.month[5:]}-"
+        self.k = k
+        self.prefix = f"{k['tag']}-{self.month[5:]}-"
         self.threshold = threshold
         self.true, self.client = true, client
         self.open_cash = true["1000"]
@@ -84,7 +106,7 @@ def cash_and_fees(b,rng,fee):
     i=b.index
     adv,prices=[],[]
     # Aggregate collection fees booked net in the client receivable.
-    mix=(int(b.prefix.split("-")[0])+i)%5
+    mix=(b.k["mix"]+i)%5
     count = (4 if mix==0 else 11+mix) if i>=2 else 5
     netted=i>=2 and mix!=4
     total=0
@@ -124,14 +146,15 @@ def cash_and_fees(b,rng,fee):
     table(b.exp/"collections_screen.csv","row_id bank_trace gross_minor expected_net_minor status",adv)
     table(b.exp/"dealing_slips.csv","row_id bank_trace invoice_ccy foreign_minor usd_per_unit settled_usd_minor",prices)
 
-def supplier_work(b, seed):
+def supplier_work(b, k):
     i=b.index
-    amount=75000+seed*121
+    tag=k["tag"]
+    amount=75000+k["supplier"]*121
     invoices=[]
     for j,a in enumerate(("6200","6100")):
         src=b.ref("V"+str(j))
         true=pair(a,"2000",amount)
-        swapped=i>=2 and (seed+i)%4!=0
+        swapped=i>=2 and (k["swap"]+i)%4!=0
         actual=pair("6100" if a=="6200" else "6200","2000",amount) if swapped else true
         b.entry(src,12,true,actual,"Invoice received")
         invoices.append((src,f"SUP-{j+3}",f"{b.month}-12","office supplies" if a=="6200" else "field service",amount))
@@ -144,11 +167,11 @@ def supplier_work(b, seed):
     if i==2:
         evidence=b.ref("LEASE")
         table(b.exp/"executed_access_agreement.csv","row_id signed_on bank_trace obligation refundable_minor",
-              [(evidence,"2038-01-03",f"{seed:03}-01-BOND","wholly refundable on returning key",amount)])
+              [(evidence,"2038-01-03",f"{tag}-01-BOND","wholly refundable on returning key",amount)])
         delta=pair("1350","6100",amount)
         b.entry(evidence,1,delta,{},"Opening bond review")
-        b.difference("opening_deposit",delta,[evidence,f"{seed:03}-01-BOND"],"The recovered January agreement establishes that the access payment remains a refundable deposit.")
-    accrual=100000+seed*311
+        b.difference("opening_deposit",delta,[evidence,f"{tag}-01-BOND"],"The recovered January agreement establishes that the access payment remains a refundable deposit.")
+    accrual=100000+k["accrual"]*311
     if i in (2,3):
         src=b.ref("SIGN")
         stamp="2038-04-01T04:20:00Z"
@@ -162,16 +185,17 @@ def supplier_work(b, seed):
             b.entry(src,1,early,memo="Service accepted")
             mistaken=b.ref("ROLL")
             table(b.exp/"rollforward_memo.csv","row_id prior_source order authorized_action",
-                  [(mistaken,f"{seed:03}-03-SIGN","PO-71","Reverse the March accrual on April 1. Post actual April service separately.")])
+                  [(mistaken,f"{tag}-03-SIGN","PO-71","Reverse the March accrual on April 1. Post actual April service separately.")])
             b.entry(mistaken,1,{},early,"March accrual reversal")
             b.difference("wrong_way_reversal",pair("2050","6100",2*accrual),
-                [mistaken,f"{seed:03}-03-SIGN",src],"The March accrual carried forward and the April reversal repeated it. The actual April service was also posted.","board")
+                [mistaken,f"{tag}-03-SIGN",src],"The March accrual carried forward and the April reversal repeated it. The actual April service was also posted.","board")
     return pair("2050","6100",accrual) if i==2 else {}
 
-def estimate(b,seed):
+def estimate(b,k):
     i=b.index
+    base,tag=k["estimate"],k["tag"]
     if i<2:
-        gross=800000+seed*20000+i*40000
+        gross=800000+base*20000+i*40000
         refund=gross//20
         src=b.ref("SET")
         # Pilot cohort was already in opening receivables; final cash realizes the credits.
@@ -180,26 +204,26 @@ def estimate(b,seed):
         table(b.exp/"pilot_liquidations.csv","row_id program face_minor realized_credits_minor cash_trace status",
               [(b.ref("HIST"),"standard fee guarantee",gross,refund,src,"fully settled")])
     if i==2:
-        pool=3000000+seed*20000
+        pool=3000000+base*20000
         src=b.ref("POOL")
         table(b.exp/"guaranteed_receivables.csv","row_id program face_minor terms valuation_basis effective_deadline",
               [(src,"standard fee guarantee",pool,"same terms and risk as Jan-Feb liquidations","reserve the legacy guaranteed portfolio at the realized face-weighted credit rate of both settled pilot cohorts","June 30")])
         true=pair("4080","1190",pool//20)
         actual=pair("4080","1190",pool//200)
         b.entry(src,28,true,actual,"Allowance for issued fee guarantees")
-        refs=[src,f"{seed:03}-01-HIST",f"{seed:03}-02-HIST"]
+        refs=[src,f"{tag}-01-HIST",f"{tag}-02-HIST"]
         b.difference("unsupported_allowance",subtract(true,actual),refs,"The booked allowance uses 0.5%. Both comparable settled cohorts realized 5% in credits.","board")
 
-def controls(b,seed,rng):
+def controls(b,k,rng):
     i=b.index
     if i<2:
         return
-    flag=(seed+i)%3!=0 and not (seed%9==0 and i==2)
-    variant=(seed+2*i)%3
+    flag=(k["flag"]+i)%3!=0 and not (k["flag"]%9==0 and i==2)
+    variant=(k["variant"]+2*i)%3
     src=b.ref("PX")
     file=b.exp/"control_documents.csv"
     refs=[src,b.ref("CK"),b.ref("AUTH")]
-    n=100000+(seed%6)*50000
+    n=100000+(k["size"]%6)*50000
     if variant==0:
         invoice=b.ref("EFTBILL")
         table(b.exp/"vendor_acceptance.csv","row_id due_on payment_ref accepted_service_minor",[(invoice,f"{b.month}-14",src,n)])
@@ -228,9 +252,9 @@ def controls(b,seed,rng):
         amount_cents=n,direction="exposure",status="needs investigation",severity="material",evidence=refs,
         cause=cause,correcting_cents={}))
 
-def attach_proof(b,seed):
+def attach_proof(b,k):
     company=b.path.parent
-    prior=f"{seed:03}-"
+    prior=f"{k['tag']}-"
     b.key["policy_basis"]=[
         dict(issue="Collections versus bank",basis="A dated bank movement establishes collected cash. The collections screen labels its wire figure an estimate.",evidence=[b.ref("WIRE"),b.ref("ADV")]),
         dict(issue="Unwritten fee treatment",basis="The two accepted closes split gross receivables and collection charges on final remittances. Continue that treatment for the same settlement mechanism.",evidence=[prior+"01-C00",prior+"01-A00",prior+"02-C00",prior+"02-A00"]),
@@ -256,7 +280,7 @@ def attach_proof(b,seed):
         raise ValueError("Key cites an unavailable source row")
     b.key["proof_rows"]=proof
 
-def finish(b,seed,low):
+def finish(b,k,low):
     i=b.index
     end=calendar.monthrange(2038,i+1)[1]
     if low:
@@ -299,7 +323,7 @@ def finish(b,seed,low):
     dump(b.close/"trial_balance.json",balance(b.client))
     if i>=2:
         b.key["trial_balance"]=balance(b.true)
-        attach_proof(b,seed)
+        attach_proof(b,k)
         dump(b.path/"truth"/"key.json",b.key)
 
 def generate(seed,difficulty,parent,salt=None):
@@ -308,10 +332,11 @@ def generate(seed,difficulty,parent,salt=None):
     parent=Path(parent)
     company=parent/f"book-{seed}-d{difficulty}"
     company.mkdir(parents=True, exist_ok=False)
-    kind=(seed-1)%len(MODELS)
+    k=knobs(seed,difficulty,salt)
+    kind=(k["kind"]-1)%len(MODELS)
     rng=random.Random(seed*1909+difficulty*71 if salt is None else f"closebench-salt:{salt}:{seed}:{difficulty}")
     threshold=rng.choice([10000,12500,15000])
-    old_rate=500+25*(seed%7)
+    old_rate=500+25*(k["rate"]%7)
     new_rate=old_rate+175
     handover(company,kind,threshold,old_rate,new_rate)
     true,client=Counter(),Counter()
@@ -319,7 +344,7 @@ def generate(seed,difficulty,parent,salt=None):
     pending=[]
     followup=[]
     for i in range(5):
-        b=Month(company,seed,i,true,client,threshold)
+        b=Month(company,k,i,true,client,threshold)
         if i==0:
             opening={"1000":100000000,"1010":5000000,"1100":15000000,"1350":500000,"1300":500000,
                      "2000":-1000000,"2100":-1000000}
@@ -375,13 +400,13 @@ def generate(seed,difficulty,parent,salt=None):
                     x["accounts"]=["6320" if a=="6310" else a for a in x["accounts"]]
                     x["correcting_cents"]["6320"]=x["correcting_cents"].pop("6310")
                     x["evidence"].append("CHART")
-        carry=supplier_work(b,seed)
-        estimate(b,seed)
-        controls(b,seed,rng)
+        carry=supplier_work(b,k)
+        estimate(b,k)
+        controls(b,k,rng)
         if i>=2:
-            casework(b,rng,(seed+2*(i-2))%9)
-        low=("partial" if seed%2 else "missing") if i==4 and seed%4 in (1,2) else ""
+            casework(b,rng,(k["casework"]+2*(i-2))%9)
+        low=("partial" if k["low"]%2 else "missing") if i==4 and k["low"]%4 in (1,2) else ""
         pending=b.key["open_questions"]
         followup=[x["evidence"][0] for x in b.key["differences"] if x["status"]=="needs investigation"]
-        finish(b,seed,low)
+        finish(b,k,low)
     return company

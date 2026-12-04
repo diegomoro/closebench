@@ -43,6 +43,31 @@ class Determinism(unittest.TestCase):
                 self.assertNotEqual(snapshot(plain), snapshot(one), f"set {k}")
                 self.assertNotEqual(snapshot(one), snapshot(other), f"set {k}")
 
+    def test_salted_set4_key_does_not_follow_from_the_seed(self):
+        """Two test rounds that happen to draw the same seed must not share an answer key."""
+        spec = sets.get(4)
+        with tempfile.TemporaryDirectory() as tmp:
+            keys = {}
+            for salt in ("round-x", "round-y"):
+                company = spec.generate(1500, 2, Path(tmp) / salt, salt)
+                items = []
+                for m in spec.scored_months:
+                    key = json.loads((company / m / "truth" / "key.json").read_text(encoding="utf-8"))
+                    items += [(m, x["type"], x["amount_cents"]) for b in ("differences", "patterns") for x in key[b]]
+                keys[salt] = set(items)
+                for f in company.rglob("*"):
+                    if f.is_file() and "truth" not in f.parts:
+                        self.assertNotIn("1500-", f.read_text(encoding="utf-8"), f)
+            shared_items = keys["round-x"] & keys["round-y"]
+            # A few items have fixed economics in every company (dev ones too). The rest must move with the salt.
+            self.assertLess(len(shared_items), 0.25 * min(map(len, keys.values())), shared_items)
+
+    def test_salted_profiles_do_not_show_the_seed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for k in (1, 2):
+                company = sets.get(k).generate(4321, 3, Path(tmp) / f"s{k}", "round-x")
+                self.assertNotIn("4321", (company / "profile.json").read_text(encoding="utf-8"))
+
     def test_json_line_endings_are_lf(self):
         for k, path in shared.dev_split()["sets"].items():
             company = Path(path["paths"][0])

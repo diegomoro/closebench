@@ -35,13 +35,17 @@ class AgentStaging(unittest.TestCase):
 
     def test_leak_check_passes_on_a_fresh_batch(self):
         self.assertEqual(agent.check_leaks(self.tasks, self.keys), [])
-        self.assertEqual(len(self.manifest["tasks"]), sum(3 * len(s.scored_months) for s in sets.SETS.values()))
+        # One month per company by default: 3 companies in each of the 4 sets.
+        self.assertEqual(len(self.manifest["tasks"]), 3 * len(sets.SETS))
+        companies = [(t["set"], t["company"]) for t in self.manifest["tasks"]]
+        self.assertEqual(len(companies), len(set(companies)))
 
     def test_staged_folders_hold_only_public_files_up_to_the_month(self):
         for t in self.manifest["tasks"]:
             spec, folder = sets.get(t["set"]), self.tasks / t["task_id"]
-            self.assertEqual({p.name for p in folder.iterdir()}, {"PROMPT.md", "client", "output"})
+            self.assertEqual({p.name for p in folder.iterdir()}, {"PROMPT.md", "client", "output", "work"})
             self.assertEqual(list((folder / "output").iterdir()), [])
+            self.assertEqual(list((folder / "work").iterdir()), [])
             months = sorted(p.name for p in (folder / "client").iterdir() if p.is_dir() and p.name[:2] == "20")
             self.assertEqual(months, [m for m in spec.months if m <= t["month"]])
             for f in folder.rglob("*"):
@@ -100,6 +104,31 @@ class AgentStaging(unittest.TestCase):
             for p in planted:
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
         self.assertEqual(agent.check_leaks(self.tasks, self.keys), [])
+
+    def test_two_months_of_one_company_are_flagged_unless_sandboxed(self):
+        tasks, keys = self.tmp / "all-tasks", self.tmp / "all-keys"
+        manifest = agent.stage_batch(self.record, tasks, keys, allow_same_company=True)
+        self.assertEqual(len(manifest["tasks"]), sum(3 * len(s.scored_months) for s in sets.SETS.values()))
+        self.assertEqual(agent.check_leaks(tasks, keys), [])
+        record = json.loads((keys / "manifest.json").read_text(encoding="utf-8"))
+        record["same_company_allowed"] = False
+        (keys / "manifest.json").write_text(json.dumps(record), encoding="utf-8")
+        self.assertIn("months of one company", " ".join(agent.check_leaks(tasks, keys)))
+
+    def test_linked_or_hostile_outputs_are_not_scored_or_copied(self):
+        tasks, keys, results = self.tmp / "ln-tasks", self.tmp / "ln-keys", self.tmp / "ln-results"
+        manifest = agent.stage_batch(self.record, tasks, keys)
+        first, second = manifest["tasks"][0], manifest["tasks"][1]
+        out = tasks / first["task_id"] / "output" / "findings.json"
+        try:
+            os.symlink(keys / "manifest.json", out)
+        except (OSError, NotImplementedError):
+            self.skipTest("this account cannot create symbolic links")
+        (tasks / second["task_id"] / "output" / "findings.json").write_text("[" * 200000 + "]" * 200000)
+        agent.score_batch(tasks, keys, results, "hostile")
+        self.assertFalse((results / "hostile" / "outputs").exists())
+        per_task = json.loads((results / "hostile" / "tasks.json").read_text(encoding="utf-8"))
+        self.assertEqual([t["invalid_output"] for t in per_task[:2]], [1, 1])
 
     def test_copy_public_refuses_evaluator_files(self):
         company = Path(self.manifest["tasks"][0]["company_path"])

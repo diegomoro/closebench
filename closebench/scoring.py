@@ -5,7 +5,8 @@ Headline (0 to 100), per set, from counts pooled over every scored month of that
     D  detection     = 2*found / (2*found + missed + false_alarms)          (F1 of recall and precision)
     B  board         = board-level items found / board-level items planted
     E  exact close   = closable months with an exact rebuilt trial balance / closable months
-    Q  questions     = 2*asked / (2*asked + unasked + over_asked + guesses)  (sets 3 and 4)
+    Q  questions     = max(0, asked - over_asked - traps_hit - guesses) / questions   (sets 3 and 4)
+                       (net well-aimed questions; a question about a trap costs twice, since it is also over-asked)
     G  trust grade   = months graded at the right trust level with the right reason / months  (set 4)
 
     set score = 100 * sum(w_i * c_i) / sum(w_i) over the components the set has,
@@ -14,6 +15,7 @@ Headline (0 to 100), per set, from counts pooled over every scored month of that
     CloseBench score = mean of the four set scores (a run that skips a set has no headline).
 """
 import json
+import stat
 from collections import Counter
 from pathlib import Path
 
@@ -26,6 +28,15 @@ BOARD_LABELS = {"would mislead a board or an investor", "board"}
 COUNT_FIELDS = ("months", "material", "found", "missed", "false_alarms", "decoy_reports", "board_total", "board_found",
                 "planted_cents", "found_cents", "closable", "exact", "questions", "asked", "unasked", "over_asked",
                 "guesses", "traps", "traps_hit", "trust_months", "trust_right", "invalid_output", "invalid_balance")
+
+
+MAX_OUTPUT_BYTES = 20_000_000
+# Most evidence IDs one item may cite. The largest answer-key item cites 7 IDs (set 4 patterns: up to 29, one
+# pair per member transaction). An item over its cap is treated as malformed: it can only be a false alarm.
+EVIDENCE_CAP = {"findings": 12, "unverified": 12, "patterns": 40}
+TRUST_EVIDENCE_CAP = 16          # the largest answer-key trust block cites 12 IDs
+TRUST_REASON_CHARS = 1000
+TEXT_FIELDS = ("type", "entity", "direction", "status", "area", "field")
 
 
 def empty_prediction():
@@ -47,11 +58,36 @@ def _valid_balance(rows):
     return True
 
 
+def _item_ok(x, cap):
+    if not isinstance(x, dict):
+        return False
+    if any(k in x and not isinstance(x[k], str) for k in TEXT_FIELDS):
+        return False
+    if "accounts" in x and not (isinstance(x["accounts"], list) and all(isinstance(a, str) for a in x["accounts"])):
+        return False
+    evidence = x.get("evidence", [])
+    return isinstance(evidence, list) and len(evidence) <= cap and all(isinstance(e, str) for e in evidence)
+
+
+def _clean_trust(trust):
+    if not isinstance(trust, dict):
+        return {}
+    t = dict(trust)
+    evidence = t.get("evidence", [])
+    if not (isinstance(evidence, list) and len(evidence) <= TRUST_EVIDENCE_CAP and all(isinstance(e, str) for e in evidence)):
+        t["evidence"] = []
+    reasons = t.get("reasons", [])
+    if not (isinstance(reasons, list) and all(isinstance(r, str) for r in reasons)
+            and sum(map(len, reasons)) <= TRUST_REASON_CHARS):
+        t["reasons"] = []
+    return t
+
+
 def sanitize(prediction):
     """Fill missing sections and blank a malformed balance so one bad section cannot void the month.
 
-    Returns (clean_prediction, flags). Malformed findings stay in place: the set scorers count them as
-    false alarms, exactly as the original gym did.
+    Returns (clean_prediction, flags). A malformed item (wrong field types, or more evidence IDs than the cap)
+    becomes an empty object, which every set scorer counts as one false alarm, as the original gym did.
     """
     flags = Counter()
     if not isinstance(prediction, dict):
@@ -64,21 +100,32 @@ def sanitize(prediction):
             flags["invalid_output"] = 1
             value = []
         # Set 4's scorer rejects non-object items outright. An empty object never matches, so it is a false alarm.
-        p[name] = [x if isinstance(x, dict) else {} for x in value]
+        p[name] = [x if _item_ok(x, EVIDENCE_CAP[name]) else {} for x in value]
     if not _valid_balance(p.get("rebuilt_trial_balance", [])):
         flags["invalid_balance"] = 1
         p["rebuilt_trial_balance"] = []
-    if not isinstance(p.get("trust", {}), dict):
-        p["trust"] = {}
-    p.setdefault("trust", {})
+    p["trust"] = _clean_trust(p.get("trust", {}))
     return p, flags
 
 
-def load_prediction(path):
-    """Read a findings.json. A missing or unreadable file scores as an empty submission."""
+def _plain(path):
+    """True for an ordinary file or folder: not a symlink, junction or other reparse point."""
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
+        st = Path(path).lstat()
+    except OSError:
+        return False
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return not stat.S_ISLNK(st.st_mode) and not getattr(st, "st_file_attributes", 0) & reparse
+
+
+def load_prediction(path):
+    """Read a findings.json. A missing, linked, oversized or unreadable file scores as an empty submission."""
+    path = Path(path)
+    try:
+        if not (_plain(path) and _plain(path.parent) and path.is_file()) or path.stat().st_size > MAX_OUTPUT_BYTES:
+            return None
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError, MemoryError):
         return None
 
 
@@ -94,9 +141,10 @@ def score_month(set_id, month, prediction):
     flags.update(more)
     try:
         raw = spec.score(month, clean)
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         flags["invalid_output"] = 1
-        raw = spec.score(month, empty_prediction())
+        clean = empty_prediction()
+        raw = spec.score(month, clean)
     if spec.id == 4:
         key = json.loads((month / "truth" / "key.json").read_text(encoding="utf-8"))
         raw["planted_by_type"] = dict(Counter(x["type"] for x in key["differences"] + key["patterns"]))
@@ -150,14 +198,15 @@ def components(counts, set_id):
     """Component values in [0, 1] for one set's pooled counts. None means the set has no such component."""
     t = counts
     d_den = 2 * t["found"] + t["missed"] + t["false_alarms"]
-    comp = {"D": (2 * t["found"] / d_den) if d_den else 1.0,
+    comp = {"D": (2 * t["found"] / d_den) if d_den else None,
             "B": _ratio(t["board_found"], t["board_total"]),
             "E": _ratio(t["exact"], t["closable"]),
             "Q": None, "G": None}
     if set_id in (3, 4):
-        q_den = 2 * t["asked"] + t["unasked"] + t["over_asked"] + t["guesses"]
-        # Nothing to ask and nothing asked: the component does not apply (no free credit for silence).
-        comp["Q"] = (2 * t["asked"] / q_den) if q_den else None
+        # Net well-aimed questions. Wasted questions, trap questions (counted twice) and guesses each cancel one.
+        # A set with nothing to ask has no Q component (no free credit for silence).
+        net = t["asked"] - t["over_asked"] - t["traps_hit"] - t["guesses"]
+        comp["Q"] = max(0, net) / t["questions"] if t["questions"] else None
     if set_id == 4:
         comp["G"] = _ratio(t["trust_right"], t["trust_months"])
     return comp

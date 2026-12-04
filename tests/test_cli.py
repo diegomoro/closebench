@@ -36,6 +36,30 @@ class CommandLine(unittest.TestCase):
             self.assertIn("output/findings.json", done.stdout)
             self.assertIn("trust", done.stdout)
 
+    def test_nonce_commit_reveal_and_weak_nonce_refused(self):
+        done = cli("nonce", "new")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        lines = dict(line.split(":", 1) for line in done.stdout.splitlines()[:2])
+        nonce, commitment = lines["nonce"].strip(), lines["commitment"].strip()
+        self.assertEqual(len(nonce), 32)
+        self.assertEqual(cli("nonce", "verify", "--nonce", nonce, "--commitment", commitment).returncode, 0)
+        self.assertNotEqual(cli("nonce", "verify", "--nonce", nonce + "0", "--commitment", commitment).returncode, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            done = cli("split", "--split", "test", "--nonce", "round-1", "--per-set", "1", "--data", tmp)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("nonce new", done.stderr)
+            self.assertNotIn("Traceback", done.stderr)
+
+    def test_stage_into_a_used_folder_is_a_clean_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tasks = Path(tmp) / "tasks"
+            (tasks / "old").mkdir(parents=True)
+            done = cli("agent", "stage", "--sets", "1", "--per-set", "1", "--data", str(Path(tmp) / "d"),
+                       "--tasks", str(tasks), "--keys", str(Path(tmp) / "keys"))
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("not empty", done.stderr)
+            self.assertNotIn("Traceback", done.stderr)
+
     def test_engine_track_baseline_on_one_set(self):
         with tempfile.TemporaryDirectory() as tmp:
             done = cli("run", "--engine", "baseline", "--sets", "1", "--per-set", "2", "--data", str(Path(tmp) / "d"),

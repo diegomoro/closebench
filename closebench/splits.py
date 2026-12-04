@@ -4,15 +4,17 @@ dev      The public development split. Exactly the seeds and difficulties of the
          seeds 1-20 for sets 1-3 and seeds 1-12 for set 4. Anyone can generate it and read its answer key.
 
 test     The official split. Seeds come from a reserved range (1000-9999) that dev never uses, and every
-         company's random stream is salted with a nonce. The nonce is chosen and published only when an
-         evaluation round opens, so nobody can generate, inspect or memorize the test companies in advance.
-         Given the nonce, anyone can regenerate the round and check the published scores.
+         company's random stream is salted with a secret nonce (128 random bits, `closebench nonce new`).
+         Commit-reveal: the evaluator publishes only the nonce's commitment when a round opens, stages the
+         tasks, and reveals the nonce after every output is frozen. Anyone can then check the commitment,
+         regenerate the round and re-score the published outputs. Agents never see the nonce.
 
 preview  The test recipe with the fixed nonce "public-preview". It shows what a test round looks like.
          It is public, so scores on it are not official.
 """
 import hashlib
 import json
+import secrets
 from pathlib import Path
 
 from . import sets
@@ -20,6 +22,17 @@ from . import sets
 TEST_SEED_RANGE = (1000, 9999)
 PREVIEW_NONCE = "public-preview"
 DEFAULT_TEST_PER_SET = {1: 20, 2: 20, 3: 20, 4: 12}
+MIN_NONCE_LENGTH = 32
+
+
+def new_nonce():
+    """A fresh round nonce: 128 random bits as hex."""
+    return secrets.token_hex(16)
+
+
+def commitment(nonce):
+    """What a round publishes when it opens. The nonce itself is revealed after outputs are frozen."""
+    return hashlib.sha256(f"closebench-round|{nonce}".encode()).hexdigest()
 
 
 def _draw(nonce, set_id, per_set):
@@ -85,7 +98,23 @@ def materialize(name, data_dir, nonce=None, per_set=None, set_ids=None, quiet=Tr
     record = dict(split=name, salt=layout[next(iter(layout))]["salt"], root=str(root),
                   sets={str(k): dict(salt=v["salt"], companies=[list(p) for p in v["companies"]], paths=companies[k])
                         for k, v in layout.items()})
-    (root / "split.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    # split.json lists everything generated under this root so far; a partial run adds to it, never shrinks it.
+    index = root / "split.json"
+    merged = dict(record, sets={})
+    try:
+        old = json.loads(index.read_text(encoding="utf-8"))
+        if old.get("split") == name and old.get("salt") == record["salt"]:
+            merged["sets"].update(old.get("sets", {}))
+    except (OSError, ValueError):
+        pass
+    for k, part in record["sets"].items():
+        known = {}
+        if k in merged["sets"]:
+            known = {tuple(c): p for c, p in zip(merged["sets"][k]["companies"], merged["sets"][k]["paths"])}
+        known.update({tuple(c): p for c, p in zip(part["companies"], part["paths"])})
+        merged["sets"][k] = dict(salt=part["salt"], companies=[list(c) for c in known], paths=list(known.values()))
+    merged["sets"] = dict(sorted(merged["sets"].items()))
+    index.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
     return record
 
 

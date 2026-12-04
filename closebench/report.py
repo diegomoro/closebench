@@ -30,7 +30,7 @@ def scoreboard_markdown(label, split, rows, summary, errors=()):
     lines += ["", "## Counts", ""]
     for k, s in summary["sets"].items():
         t = s["counts"]
-        text = (f"- **{sets.get(k).title}.** {t['months']} company-months. Found {t['found']} of {t['material']} planted items "
+        text = (f"- **{sets.get(k).title}.** {t['months']} company-month{'' if t['months'] == 1 else 's'}. Found {t['found']} of {t['material']} planted items "
                 f"with {t['false_alarms']} false alarms ({t['decoy_reports']} on decoys). Board-level: {t['board_found']} of "
                 f"{t['board_total']}. Error dollars found: {_money(t['found_cents'])} of {_money(t['planted_cents'])} "
                 f"({_pct(s['dollar_coverage'])}). Exact balances: {t['exact']} of {t['closable']} closable months.")

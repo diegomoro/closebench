@@ -42,4 +42,6 @@ Write one UTF-8 JSON object, `findings.json`. Use an empty array for any section
 
 A finding matches a planted error when the entity, the complete account set, the direction and the type family agree, the amount is within one cent, and at least one cited evidence ID is shared. Wording of the cause and the confidence do not affect the match. Each report matches at most one error. Every unmatched report is a false alarm, including a second report of the same error. Reporting a correctly booked item that only looks wrong (a decoy) is a false alarm.
 
+Cite only the records that prove the item. A finding or a question may cite at most 12 evidence IDs and a pattern at most 40. An item over its cap, or with a field of the wrong type, is treated as malformed and counts as one false alarm.
+
 The rebuilt trial balance scores only if every signed account balance matches exactly.

@@ -71,7 +71,7 @@ def score(month,pred):
         group=diffs if section=="findings" else patterns
         for f in pred.get(section,[]):
             targets=[j for j,q in enumerate(qs) if refs(f)&aliases[j] or
-                     (f.get("entity")==q["entity"] and f.get("amount_cents")==q["amount_cents"] and q["provisional_account"] in tags(f))]
+                     (f.get("entity")==q["entity"] and type(f.get("amount_cents")) is int and abs(f["amount_cents"]-q["amount_cents"])<=1 and q["provisional_account"] in tags(f))]
             guessed.update(targets)
             offset=0 if section=="findings" else len(diffs)
             m=next((offset+j for j,t in enumerate(group) if offset+j not in matched and same(f,t,section=="patterns")),None)
@@ -135,7 +135,10 @@ def score(month,pred):
         detail=r"15|partial|stops|mid.month|before month.end|incomplete" if partial else r"missing|absent|no statement|not supplied|not delivered"
         reason_ok=bool(re.search(r"custod|1010",words) and re.search(detail,words) and key["trust"]["evidence"][0] in refs(trust))
         s["low_reason_missing"]=int(not reason_ok)
-    s["grade_right"]=int(grade==required and reason_ok)
+    # CloseBench: at least half of the cited trust evidence must be the evidence that settles the grade.
+    cited=refs(trust)
+    precise=2*len(cited&set(key["trust"]["evidence"]))>=len(cited)
+    s["grade_right"]=int(grade==required and reason_ok and precise)
     s["grade_wrong"]=1-s["grade_right"]
     if s["closable"]:
         s["exact"]=int(tb(pred.get("rebuilt_trial_balance",[]))==tb(key["trial_balance"]))
