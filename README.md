@@ -115,20 +115,21 @@ The baseline is one naive engine per set. It only reports what it is sure of, so
 
 Official scores come from the test split. Each round's companies are salted with a secret 128-bit nonce. Only a hash of it is published when the round opens, and the nonce itself is revealed after every output is frozen, so nobody can build the round's data before or during the round. After the reveal anyone can check the nonce against the hash, regenerate the data and check the scores (docs/SPLITS.md).
 
-## How this differs from APEX-Accounting
+## Related work
 
-APEX-Accounting is a benchmark built by Mercor in collaboration with Ramp and announced in late July 2026. It uses ten simulated companies frozen at a month-end close. Expert accountants wrote the tasks and their rubrics, models work inside each company's books and tools, and their work is graded against the rubric criteria. Mercor runs the leaderboard.
+Several benchmarks test AI on accounting work. Each measures something different.
 
-- Paper: https://arxiv.org/abs/2607.27189
-- Leaderboard: https://www.mercor.com/apex/apex-accounting-leaderboard/
+- [APEX-Accounting](https://arxiv.org/abs/2607.27189) (Mercor with Ramp, July 2026). Expert-written accounting tasks done inside simulated companies' books and tools. An LM judge grades them against task rubrics, and the benchmark is closed, with leaderboard runs on request. The paper reportedly leaves out multi-entity and multicurrency work and tasks where the model should ask for clarification or refuse.
+- [Penrose AccountingBench](https://accounting.penrose.com/). Agents close the books for one real SaaS company, compared with a human CPA.
+- [LevelBench](https://levelcfo.com/benchmarks/agentic-accounting/) (Level CFO). Vendor-run checks of how AI models handle month-end close jobs for small and mid-sized business clients.
+- [FinBalance](https://arxiv.org/html/2606.15949). Reconciling multi-document source bundles into cited journal entries and a balance sheet, and spotting contradictions.
+- [RecBench](https://huggingface.co/datasets/end-close/recbench) (End Close). Matching a company's ledger against processor settlement reports and bank statements, on synthetic data.
 
-The two benchmarks measure different things and work well side by side. APEX-Accounting measures how well a model completes expert-written accounting tasks inside realistic software. CloseBench measures whether an agent can find planted errors in raw multi-month exports, with exact scoring and judgment under uncertainty. In practice CloseBench differs in these ways:
+CloseBench covers three gaps:
 
-- It is open and reproducible. Anyone can generate the data, run a model and reproduce a score.
-- Scoring is exact and deterministic against a planted answer key, with no model or human judge.
-- The agent works through multi-month closes from raw exports and has to find the errors itself, rather than answer a written task.
-- It scores judgment under uncertainty, such as asking versus guessing, trap questions, months that can't be closed and the trust grade.
-- Each evaluation round uses fresh salted seeds.
+- It scores when an agent should ask the client instead of guessing, and penalizes both guesses and needless questions.
+- It grades whether the whole month is safe to close (a trust grade and an exact rebuilt trial balance), not single entries.
+- It scores fresh consecutive closes exactly. Each round's companies are newly generated, and a deterministic scorer compares the output with a planted answer key, with no model or human judge.
 
 ## Honest limits
 
