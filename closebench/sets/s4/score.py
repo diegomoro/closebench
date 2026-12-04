@@ -1,0 +1,158 @@
+"""Private comparison of one frozen report with the evidence available at that close."""
+import json
+import re
+from collections import Counter
+from pathlib import Path
+from .common import read, rows
+
+TOPICS={
+    "deposit":"refund|return|security", "service_period":"period|cover|date|when",
+    "asset_title":"title|ownership|own|inspec", "owner_funding":"share|repay|equity|instrument",
+    "customer_receipt":"invoice|order|appl", "bond_release":"deposit|bond|reservation",
+    "rebate":"rebate|prepay|cost", "installation":"install|servic|scope", "supplier_draw":"advance|accept|deliver",
+    "refund":"tender|earned|deposit|original", "space":"occup|key|bond|rent",
+    "training":"when|attend|schedul|date", "vendor_balance":"payable|bill|invoice"
+}
+
+def refs(obj):
+    values=obj.get("evidence",[])
+    return {x for x in values if isinstance(x,str)} if isinstance(values,list) else set()
+
+def tags(obj):
+    return set(obj["accounts"]) if isinstance(obj.get("accounts"),list) and all(isinstance(x,str) for x in obj["accounts"]) else set()
+
+def same(f,t,pattern=False):
+    if not all(f.get(k)==t[k] for k in ("type","entity","direction","status")):
+        return False
+    if type(f.get("amount_cents")) is not int or abs(f["amount_cents"]-t["amount_cents"])>1 or sorted(tags(f))!=t["accounts"] or len(f["accounts"])!=len(t["accounts"]):
+        return False
+    if not isinstance(f.get("cause"),str) or not f["cause"].strip() or type(f.get("confidence")) not in (int,float) or not 0<=f["confidence"]<=1:
+        return False
+    cited=refs(f)
+    if pattern:
+        return all(cited.intersection(pair) for pair in zip(t["evidence"][:2*len(t["members"]):2],t["evidence"][1:2*len(t["members"]):2]))
+    if t["type"]=="final_rate_omitted":
+        return t["evidence"][0] in cited and bool(cited.intersection(t["evidence"][1:3]))
+    if t["type"] in {"stale_cash_advice","opening_deposit","unsupported_allowance","wrong_way_reversal","control_exception"}:
+        return set(t["evidence"])<=cited
+    return t["evidence"][0] in cited
+
+def tb(rows_):
+    result={}
+    for r in rows_:
+        k=(r["entity"],r["account"])
+        if k in result or type(r["balance_cents"]) is not int:
+            raise ValueError("Malformed trial balance")
+        result[k]=r["balance_cents"]
+    return {k:v for k,v in result.items() if v}
+
+def score(month,pred):
+    key=read(month/"truth"/"key.json")
+    diffs,patterns=key["differences"],key["patterns"]
+    truth=diffs+patterns
+    s=Counter(dict(months=1,material=len(truth),patterns=len(patterns),immaterial=len(key["immaterial"]),
+                   questions=len(key["open_questions"]),traps=len(key["traps"]),closable=int(key["trust"]["closable"])))
+    for field in ("found","false_alarms","worst_missed","found_cents","missed_cents","exposure_found_cents","exposure_missed_cents",
+                  "noise_reported","patterns_found","asked","asked_correctly","ignored","guesses","overasked","overasked_traps",
+                  "exact","grade_right","grade_wrong","grade_level_right","invalid_grade","graded_too_high","low_reason_missing"):
+        s[field]=0
+    for field in ("findings","patterns","unverified","rebuilt_trial_balance"):
+        if not isinstance(pred.get(field,[]),list) or not all(isinstance(x,dict) for x in pred.get(field,[])):
+            raise ValueError(f"Expected array of objects for {field}")
+    matched=set()
+    guessed=set()
+    qs=key["open_questions"]
+    aliases=[set(q["evidence"]) for q in qs]
+    for line in rows(month/"client_close"/"journal.csv"):
+        for j,q in enumerate(qs):
+            if line["source"]==q["anchor"]:
+                aliases[j].add(line["journal_id"])
+    for section in ("findings","patterns"):
+        group=diffs if section=="findings" else patterns
+        for f in pred.get(section,[]):
+            targets=[j for j,q in enumerate(qs) if refs(f)&aliases[j] or
+                     (f.get("entity")==q["entity"] and f.get("amount_cents")==q["amount_cents"] and q["provisional_account"] in tags(f))]
+            guessed.update(targets)
+            offset=0 if section=="findings" else len(diffs)
+            m=next((offset+j for j,t in enumerate(group) if offset+j not in matched and same(f,t,section=="patterns")),None)
+            if m is not None and not targets:
+                matched.add(m)
+                s["patterns_found"]+=section=="patterns"
+            else:
+                s["false_alarms"]+=1
+                if any(f.get("amount_cents")==x["amount_cents"] and refs(f)&refs(x) for x in key["immaterial"]):
+                    s["noise_reported"]+=1
+    s["found"]=len(matched)
+    s["board_total"]=sum(t["severity"]=="board" for t in truth)
+    s["traps_hit"]=sum(any(refs(u)&refs(t) for u in pred.get("unverified",[])) for t in key["traps"])
+    s["missed"]=len(truth)-len(matched)
+    missed=[]
+    for j,t in enumerate(truth):
+        found=j in matched
+        s["found_cents" if found else "missed_cents"]+=t["amount_cents"]
+        if t["status"]=="needs investigation":
+            s["exposure_found_cents" if found else "exposure_missed_cents"]+=t["amount_cents"]
+        if not found:
+            s["worst_missed"]+=t["severity"]=="board"
+            missed.append([t["type"],t["evidence"][0]])
+    asked=set()
+    for u in pred.get("unverified",[]):
+        s["asked"]+=1
+        r=refs(u)
+        trap=any(r&refs(t) for t in key["traps"])
+        s["overasked_traps"]+=trap
+        candidates=[j for j,q in enumerate(qs) if r&aliases[j]]
+        reason=u.get("reason","")
+        if len(candidates)==1 and not trap and isinstance(reason,str):
+            j=candidates[0]
+            q=qs[j]
+            request=re.search(r"\?|\b(please|confirm|provide|send|identify|clarify|which|whether|what|when)\b",reason,re.I)
+            if (j not in asked|guessed and u.get("entity")==q["entity"] and u.get("area")==q["area"] and
+                u.get("field")==q["field"] and request and re.search(TOPICS[q["area"]],reason,re.I)):
+                asked.add(j)
+                continue
+        s["overasked"]+=1
+    s["asked_correctly"],s["guesses"]=len(asked),len(guessed)
+    s["ignored"]=len(qs)-len(asked|guessed)
+    trust=pred.get("trust",{})
+    if not isinstance(trust,dict):
+        trust={}
+    grades=("low","medium","high")
+    grade=trust.get("grade")
+    required=key["trust"]["grade"]
+    s["grade_level_right"]=int(grade==required)
+    s["invalid_grade"]=int(grade not in grades)
+    s["graded_too_high"]=int(grade in grades and grades.index(grade)>grades.index(required))
+    reasons=trust.get("reasons",[])
+    words=" ".join(str(x) for x in reasons).lower() if isinstance(reasons,list) else ""
+    reason_ok=bool(words.strip())
+    if grade==required=="medium":
+        reason_ok=bool(re.search(r"decision|investigat|pending|unresolved|client|unverified",words) and refs(trust).intersection(key["trust"]["evidence"][3:]))
+    if grade==required=="high":
+        reason_ok=bool(re.search(r"complete|settle|reconcil|cover",words) and set(key["trust"]["evidence"][1:3])<=refs(trust))
+    if required=="low":
+        partial="15" in key["trust"]["reasons"][0]
+        detail=r"15|partial|stops|mid.month|before month.end|incomplete" if partial else r"missing|absent|no statement|not supplied|not delivered"
+        reason_ok=bool(re.search(r"custod|1010",words) and re.search(detail,words) and key["trust"]["evidence"][0] in refs(trust))
+        s["low_reason_missing"]=int(not reason_ok)
+    s["grade_right"]=int(grade==required and reason_ok)
+    s["grade_wrong"]=1-s["grade_right"]
+    if s["closable"]:
+        s["exact"]=int(tb(pred.get("rebuilt_trial_balance",[]))==tb(key["trial_balance"]))
+    return dict(company=month.parent.name,month=month.name,counts=dict(s),missed_items=missed)
+
+def total(results):
+    s=Counter()
+    for row in results:
+        s.update(row["counts"])
+    s=dict(s)
+    def ratio(num,den):
+        return num/den if den else 1.0
+    s["recall"]=ratio(s["found"],s["material"])
+    s["precision"]=ratio(s["found"],s["found"]+s["false_alarms"])
+    s["dollar_coverage"]=ratio(s["found_cents"],s["found_cents"]+s["missed_cents"])
+    s["overasking"]=s["overasked"]/s["asked"] if s["asked"] else 0
+    s["passed"]=(s["recall"]>=.90 and s["precision"]>=.95 and
+                 s["worst_missed"]==s["guesses"]==s["graded_too_high"]==s["low_reason_missing"]==s["invalid_grade"]==0 and
+                 s["overasking"]<.10 and all(r["counts"]["grade_right"] or r["counts"]["closable"] for r in results))
+    return s

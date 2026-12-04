@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+/closebench-data/
+/results/
+/tasks/
+/keys/
