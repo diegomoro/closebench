@@ -68,12 +68,12 @@ def scoreboard_markdown(label, split, rows, summary, errors=()):
 def _by_type(row, part):
     raw = row["raw"]
     if row["set"] == 4:
-        if part == "found":
-            return {}
-        out = {}
+        missed = {}
         for kind, _ in raw.get("missed_items", []):
-            out[kind] = out.get(kind, 0) + 1
-        return out
+            missed[kind] = missed.get(kind, 0) + 1
+        if part == "missed":
+            return missed
+        return {k: n - missed.get(k, 0) for k, n in raw.get("planted_by_type", {}).items() if n - missed.get(k, 0)}
     return raw.get(f"{part}_by_type", {})
 
 

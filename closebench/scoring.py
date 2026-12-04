@@ -97,6 +97,9 @@ def score_month(set_id, month, prediction):
     except (ValueError, KeyError, TypeError, AttributeError):
         flags["invalid_output"] = 1
         raw = spec.score(month, empty_prediction())
+    if spec.id == 4:
+        key = json.loads((month / "truth" / "key.json").read_text(encoding="utf-8"))
+        raw["planted_by_type"] = dict(Counter(x["type"] for x in key["differences"] + key["patterns"]))
     counts = normalize(spec.id, raw, clean)
     counts.update(flags)
     return dict(set=spec.id, company=month.parent.name, month=month.name, counts=dict(counts), raw=raw)
@@ -133,7 +136,7 @@ def normalize(set_id, raw, prediction):
         c["closable"], c["exact"] = k["closable"], k["exact"]
         c["questions"], c["asked"], c["guesses"] = k["questions"], k["asked_correctly"], k["guesses"]
         c["unasked"] = k["questions"] - k["asked_correctly"]
-        c["over_asked"] = k["overasked"] - k["overasked_traps"]
+        c["over_asked"] = k["overasked"]          # includes questions about traps the files already answer
         c["traps"], c["traps_hit"] = k["traps"], k["traps_hit"]
         c["trust_months"], c["trust_right"] = 1, k["grade_right"]
     return c
