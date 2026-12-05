@@ -39,7 +39,7 @@ TRUST_REASON_CHARS = 1000
 TRUST_FACT_CAP = 40              # most coverage or pending entries one trust block may state
 COVERAGE_EVIDENCE_CAP = 4        # most IDs one coverage fact may cite
 GROUP_MEMBER_CAP = 40            # most members one grouped finding may list
-TEXT_FIELDS = ("type", "entity", "direction", "status", "area", "field")
+TEXT_FIELDS = ("type", "entity", "direction", "status", "area", "field", "affected")
 
 
 def empty_prediction():
@@ -78,7 +78,9 @@ def _expand_groups(items):
     A grouped finding is a normal finding plus `members`, a list of {"amount_cents", "evidence"} objects, one per
     source item. It is lossless only when every member states a positive integer amount and the members add up to
     the group's `amount_cents`. A lossless group scores exactly like its members reported one by one. Anything else
-    becomes an empty object: one false alarm.
+    (bad structure, a member without a positive integer amount, members that do not add up) becomes an empty
+    object: one false alarm. Once the amounts add up, each member is checked on its own by `sanitize`: a member
+    with malformed evidence becomes one false alarm and the other members still score.
     """
     out = []
     for x in items:
@@ -99,13 +101,17 @@ def _expand_groups(items):
 
 
 def _facts(value, keys):
-    """A trust fact list: objects whose listed keys are text (or null). Anything malformed becomes an empty list."""
+    """A trust fact list: objects whose listed keys are text (or null).
+
+    A missing or malformed list becomes None, which the set 4 scorer counts as wrong. It is never turned into an
+    empty list, because an empty pending list is itself a claim (nothing is pending).
+    """
     if not (isinstance(value, list) and len(value) <= TRUST_FACT_CAP):
-        return []
+        return None
     clean = []
     for x in value:
         if not isinstance(x, dict) or any(k in x and x[k] is not None and not isinstance(x[k], str) for k in keys):
-            return []
+            return None
         evidence = x.get("evidence", [])
         if not (isinstance(evidence, list) and len(evidence) <= COVERAGE_EVIDENCE_CAP
                 and all(isinstance(e, str) for e in evidence)):
@@ -118,8 +124,8 @@ def _clean_trust(trust):
     if not isinstance(trust, dict):
         return {}
     t = dict(trust)
-    t["coverage"] = _facts(t.get("coverage", []), ("account", "required_through", "covered_through"))
-    t["pending"] = _facts(t.get("pending", []), ("item", "status"))
+    t["coverage"] = _facts(t.get("coverage"), ("account", "required_through", "covered_through"))
+    t["pending"] = _facts(t.get("pending"), ("item", "status"))
     evidence = t.get("evidence", [])
     if not (isinstance(evidence, list) and len(evidence) <= TRUST_EVIDENCE_CAP and all(isinstance(e, str) for e in evidence)):
         t["evidence"] = []

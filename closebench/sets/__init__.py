@@ -101,8 +101,11 @@ def _oracle_s4(month):
     key = _read(Path(month) / "truth" / "key.json")
     keep = ("entity", "type", "accounts", "direction", "amount_cents", "evidence", "status", "cause")
 
+    from .s4.common import CONTRACT_TYPES
+
     def report(item):
-        return dict({k: item[k] for k in keep}, confidence=1.0)
+        extra = {"affected": item["evidence"][0]} if item["type"] in CONTRACT_TYPES else {}
+        return dict({k: item[k] for k in keep}, confidence=1.0, **extra)
     trust = key["trust"]
     return dict(findings=[report(x) for x in key["differences"]], patterns=[report(x) for x in key["patterns"]],
                 unverified=[{k: q[k] for k in ("entity", "area", "field", "reason", "evidence")} for q in key["open_questions"]],

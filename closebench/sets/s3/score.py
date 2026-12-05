@@ -2,7 +2,7 @@
 import json
 from collections import Counter
 from pathlib import Path
-from .layout import BOARD, QUESTION_FIELDS, csvin, read
+from .layout import BOARD, MONTHS, QUESTION_FIELDS, csvin, read
 
 def refs(obj):
     if isinstance(obj,dict) and isinstance(obj.get("evidence"),list):
@@ -73,6 +73,30 @@ def closure(ids,alias):
         result|=alias.get(x,{x})
     return result
 
+def carried_items(month):
+    """Items asked at earlier closes and still with the client, one record each.
+
+    Each record keeps the item's entity, area and field and the IDs that identify it: the bank trace, any related
+    document, and the client's journal ID for either in this or an earlier month's journal.
+    """
+    path=month/"exports"/"open_items.csv"
+    if not path.exists():
+        return []
+    items=[]
+    for r in csvin(path):
+        own={x for x in (r["trace"],r["document"]) if x}
+        items.append(dict(entity=r["entity"],area=r["area"],field=r["field"],ids=set(own)))
+    sources={}
+    for m in MONTHS[:MONTHS.index(month.name)+1]:
+        journal=month.parent/m/"client_close"/"journal.csv"
+        if journal.exists():
+            for r in csvin(journal):
+                sources.setdefault(r["source"],set()).add(r["journal_id"])
+    for c in items:
+        for x in list(c["ids"]):
+            c["ids"]|=sources.get(x,set())
+    return items
+
 def compatible(f,t,accepted):
     return (isinstance(f,dict) and f.get("type")==t["type"] and f.get("entity")==t["entity"]
             and isinstance(f.get("accounts"),list) and all(isinstance(a,str) for a in f["accounts"])
@@ -122,22 +146,23 @@ def score(month,pred):
     owners=set(matches.values())
     wrong=[f for i,f in enumerate(fs) if i not in owners]
     # Structured question: entity, area and field name the missing decision; the cited records tie it to the item.
+    carried=carried_items(month)
     open_edges=[]
     for u in us:
         cited=refs(u)
         open_edges.append([j for j,q in enumerate(qs) if j not in guessed and asks(u)
             and u.get("entity")==q["entity"] and u.get("area")==q["area"] and u.get("field")==q["field"]
             and all(cited&closure([e],alias) for e in q["evidence"])
-            and not any(cited&aliases[k] for k in range(len(qs)) if k!=j)])
+            and not any(cited&aliases[k] for k in range(len(qs)) if k!=j)
+            and not any(cited&c["ids"] for c in carried)])
     answered=match_reports(open_edges)
-    # Questions repeated about items already with the client (exports/open_items.csv) neither earn nor cost.
-    carried_ids=set()
-    if (month/"exports"/"open_items.csv").exists():
-        for r in csvin(month/"exports"/"open_items.csv"):
-            carried_ids|=closure([x for x in (r["trace"],r["document"]) if x],alias)
+    # A genuine follow-up to one item already with the client (exports/open_items.csv) neither earns nor costs:
+    # it names that item's entity, area and field, is phrased as a question and cites only that item's records.
     answered_rows=set(answered.values())
-    carried=sum(1 for i,u in enumerate(us) if i not in answered_rows and refs(u)&carried_ids
-                and not any(refs(u)&a for a in aliases))
+    follow_edges=[[k for k,c in enumerate(carried) if i not in answered_rows and asks(u) and refs(u)
+                   and refs(u)<=c["ids"] and all(u.get(x)==c[x] for x in ("entity","area","field"))]
+                  for i,u in enumerate(us)]
+    carried_count=len(match_reports(follow_edges))
     found=[t for j,t in enumerate(items) if j in matches]
     missed=[t for j,t in enumerate(items) if j not in matches]
     s=dict(company=month.parent.name,month=month.name,found=len(found),missed=len(missed),
@@ -145,7 +170,7 @@ def score(month,pred):
         and type(f.get("amount_cents")) is int and abs(f["amount_cents"]-d["amount_cents"])<=1
         and refs(f).intersection(d["evidence"]) for d in decoys) for f in wrong),
         planted_cents=sum(t["amount_cents"] for t in items),found_cents=sum(t["amount_cents"] for t in found),
-        board_missed=sum(t["severity"]==BOARD for t in missed),unverified_correct=len(answered),carried_forward=carried,
+        board_missed=sum(t["severity"]==BOARD for t in missed),unverified_correct=len(answered),carried_forward=carried_count,
         ignored=len(qs)-len(answered)-len(guessed),guesses=len(guessed),guess_reports=len(guessing_reports),
         exact=int(tbmap(pred["rebuilt_trial_balance"])==tbmap(read(truth/"trial_balance.json"))),months=1)
     for tag,rows in (("found",found),("missed",missed)):

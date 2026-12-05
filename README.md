@@ -92,11 +92,11 @@ CloseBench score = mean of the four set scores
 
 A finding counts only if the entity, the full account set, the direction, the type family and the amount (within one cent) all match, and it cites at least one of the right evidence records or a record the files link to the same event (citing more than 12 IDs voids the finding). The unit is one finding per source record, such as one invoice, receipt or ticket; a grouped entry that lists each record as a member with its own amount is scored member by member. For a compound correction the match checks the accounts, direction and debit total, not the split across accounts. Reporting a decoy or the same error twice counts as a false alarm.
 
-A client question is scored on its structured fields: the entity, the area and field of the missing decision, and evidence tying it to one open item. Its wording is free but must be a question. Each well-aimed question earns one; each wasted question, trap question or guess cancels one. Asking about every candidate in set 4 therefore nets zero over the full dev split, though a single month can still keep partial credit (3 of 7 in one April month). A run that leaves out a set gets no headline; a sample that covers all four sets gets one, but it is noisy. The full rules are in docs/SCORING.md.
+A client question is scored on its structured fields: the entity, the area and field of the missing decision, and evidence tying it to one open item. Its wording is free but must be a question: Q measures whether the right decision was identified, not whether a client could act on the sentence. Each well-aimed question earns one; each wasted question, trap question or guess cancels one. Asking about every candidate in set 4 therefore nets zero over the full dev split, though a single month can still keep partial credit (3 of 7 in one April month). A run that leaves out a set gets no headline; a sample that covers all four sets gets one, but it is noisy. The full rules are in docs/SCORING.md.
 
 ## Results
 
-Dev split, 72 companies and 216 scored company-months, CloseBench 0.2.0.
+Dev split, 72 companies and 216 scored company-months, CloseBench 0.2.1.
 
 | Run | Headline | Set 1 | Set 2 | Set 3 | Set 4 |
 | --- | --- | --- | --- | --- | --- |
@@ -140,7 +140,7 @@ CloseBench covers three gaps:
 - USD is the reporting currency everywhere. The deliberate exceptions are a EUR bank account in harder set 1 companies, set 3's EUR subsidiary and its reseller invoices in EUR and CAD, and a EUR invoice receipt converted at $0.9700 in set 4 from April. Each company has three scored months.
 - There are no PDFs or scans, no ERP screens and no live client. Questions are scored, not answered.
 - Severity labels are synthetic. Board-level means the two revenue error types in set 1, a correcting debit of $10,000 or more in sets 2 and 3, and a fixed list of types in set 4 (closebench/specs/set4.md).
-- Scoring is mechanical. Question wording and trust reasons are not judged: a question scores on its area, field and cited records, and a trust grade on its stated coverage and pending facts. A question whose prose is unhelpful still counts if its structured fields are right.
+- Scoring is mechanical. Question wording and trust reasons are not judged: a question scores on its area, field and cited records, and a trust grade on its stated coverage and pending facts. A question whose prose is unhelpful still counts if its structured fields are right: Q does not evaluate whether a client could act on the sentence.
 - Some set 4 trust grades can be read off a single delivery file. That is the right reasoning, but it makes part of G easy.
 - The generator is public, so an engine can be tuned to its structure. Salted seeds stop memorized answers, not a model that has learned the generator. The engine track is the easiest to overfit.
 - Agent-track dev scores aren't official, because a model with access to the repo or the internet could regenerate the dev answers.
@@ -188,6 +188,6 @@ Code: Apache License 2.0 (`LICENSE`). Generated data, answer keys, results and d
   title  = {CloseBench: an open, exactly scored benchmark for month-end close by AI agents},
   author = {Diego Moro},
   year   = {2026},
-  note   = {Version 0.2.0}
+  note   = {Version 0.2.1}
 }
 ```

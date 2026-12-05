@@ -165,8 +165,12 @@ class LinkedEvidence(unittest.TestCase):
         self.assertEqual(self.swap_evidence(4, m, "final_rate_omitted", ["005-04-NC37E"])["missed"], 1)
 
     def test_twin_ticket_is_not_linked_to_the_mishandled_one(self):
+        # Since 0.2.1 the mishandled ticket is named in `affected`; tests/test_second_review.py covers citing both.
         m = month(4, "book-5-d5", "2038-04")
-        self.assertEqual(self.swap_evidence(4, m, "quality_holdback", ["005-04-L000001"])["missed"], 1)
+        p = oracle(4, m)
+        f = next(f for f in p["findings"] if f["type"] == "quality_holdback")
+        f["affected"] = f["evidence"][0] = "005-04-L000001"
+        self.assertEqual(counts(4, m, p)["missed"], 1)
 
 
 class TrustFacts(unittest.TestCase):

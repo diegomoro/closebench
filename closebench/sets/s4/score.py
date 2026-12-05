@@ -2,7 +2,7 @@
 import json
 from collections import Counter
 from pathlib import Path
-from .common import MONTHS, read, rows
+from .common import CONTRACT_TYPES, MONTHS, read, rows
 
 # Public files that link two identifiers of the same event: (file name, first column, second column).
 LINKS=(("dispatch_archive.csv","work_order","original_ticket"),("migration_crosswalk.csv","legacy_key","cloud_ticket"))
@@ -50,10 +50,15 @@ def refs(obj):
     values=obj.get("evidence",[])
     return {x for x in values if isinstance(x,str)} if isinstance(values,list) else set()
 
+def affected(obj):
+    """The designated affected ticket of a contract-type finding, as a set of at most one ID."""
+    value=obj.get("affected")
+    return {value} if isinstance(value,str) and value else set()
+
 def tags(obj):
     return set(obj["accounts"]) if isinstance(obj.get("accounts"),list) and all(isinstance(x,str) for x in obj["accounts"]) else set()
 
-def same(f,t,alias,pattern=False):
+def same(f,t,alias,pattern=False,rivals=frozenset()):
     if not all(f.get(k)==t[k] for k in ("type","entity","direction","status")):
         return False
     if type(f.get("amount_cents")) is not int or abs(f["amount_cents"]-t["amount_cents"])>1 or sorted(tags(f))!=t["accounts"] or len(f["accounts"])!=len(t["accounts"]):
@@ -65,24 +70,35 @@ def same(f,t,alias,pattern=False):
         return bool(cited&closure(ids,alias))
     if pattern:
         return all(hit(*pair) for pair in zip(t["evidence"][:2*len(t["members"]):2],t["evidence"][1:2*len(t["members"]):2]))
+    if t["type"] in CONTRACT_TYPES:
+        # Exactly one designated affected ticket (legacy, cloud or work order ID). Citing an equal-value twin next to
+        # it in `evidence` cannot stand in for naming it, because the twin was booked correctly.
+        return bool(affected(f)) and f["affected"] in closure([t["evidence"][0]],alias)
     if t["type"]=="final_rate_omitted":
         # The approved reissue plus any identifier of its affected ticket or batch (legacy, cloud or work order).
         return hit(t["evidence"][0]) and hit(*t["evidence"][1:3])
     if t["type"] in {"stale_cash_advice","opening_deposit","unsupported_allowance","wrong_way_reversal","control_exception"}:
         return all(hit(e) for e in t["evidence"])
-    return hit(t["evidence"][0])
+    # One record per finding: citing the affected record of another item of the same type as well (both invoices of
+    # a cost swap) leaves it open which record this finding is about.
+    return hit(t["evidence"][0]) and not cited&rivals
 
 def coverage_right(stated,truth,alias):
-    """Every required feed is stated once, with its required and actual coverage and the record that shows it."""
+    """Exactly the required feeds, each stated once with its required and actual coverage and the record that shows it.
+
+    `covered_through` must be present even when no statement was delivered (then it is null).
+    """
     by={}
     for x in stated:
         if x.get("account") in by:
             return False
         by[x.get("account")]=x
+    if set(by)!={t["account"] for t in truth}:
+        return False
     for t in truth:
         x=by.get(t["account"])
-        if (x is None or x.get("required_through")!=t["required_through"]
-                or (x.get("covered_through") or None)!=t["covered_through"]
+        if (x is None or "covered_through" not in x or x.get("required_through")!=t["required_through"]
+                or (x["covered_through"] or None)!=t["covered_through"]
                 or not refs(x)&closure(t["evidence"],alias)):
             return False
     return True
@@ -126,14 +142,19 @@ def score(month,pred):
     alias=links(month)
     aliases=[closure(q["evidence"],alias) for q in qs]
     trap_ids=[closure(t["evidence"],alias) for t in key["traps"]]
+    # For each item, the affected records of the other items of its type.
+    primary=[closure([t["evidence"][0]],alias) for t in truth]
+    rivals=[frozenset().union(*[primary[k] for k,o in enumerate(truth) if k!=j and o["type"]==t["type"]])
+            for j,t in enumerate(truth)]
     for section in ("findings","patterns"):
         group=diffs if section=="findings" else patterns
         for f in pred.get(section,[]):
-            targets=[j for j,q in enumerate(qs) if refs(f)&aliases[j] or
+            targets=[j for j,q in enumerate(qs) if (refs(f)|affected(f))&aliases[j] or
                      (f.get("entity")==q["entity"] and type(f.get("amount_cents")) is int and abs(f["amount_cents"]-q["amount_cents"])<=1 and q["provisional_account"] in tags(f))]
             guessed.update(targets)
             offset=0 if section=="findings" else len(diffs)
-            m=next((offset+j for j,t in enumerate(group) if offset+j not in matched and same(f,t,alias,section=="patterns")),None)
+            m=next((offset+j for j,t in enumerate(group) if offset+j not in matched
+                    and same(f,t,alias,section=="patterns",rivals[offset+j])),None)
             if m is not None and not targets:
                 matched.add(m)
                 s["patterns_found"]+=section=="patterns"
@@ -186,8 +207,9 @@ def score(month,pred):
     # Since 0.2.0 the grade is checked against structured facts: each required feed's coverage and the pending
     # items with their status. Reasons and top-level evidence are advisory and not scored.
     def facts(name):
-        value=trust.get(name,[])
-        return [x for x in value if isinstance(x,dict)] if isinstance(value,list) and all(isinstance(x,dict) for x in value) else None
+        # A missing or malformed fact list is wrong, not empty: "pending": [] must be stated when nothing is pending.
+        value=trust.get(name)
+        return value if isinstance(value,list) and all(isinstance(x,dict) for x in value) else None
     coverage,pending=facts("coverage"),facts("pending")
     coverage_ok=coverage is not None and coverage_right(coverage,key["trust"]["coverage"],alias)
     pending_ok=pending is not None and pending_right(pending,key["trust"]["pending"],alias)

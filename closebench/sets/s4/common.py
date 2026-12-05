@@ -5,6 +5,10 @@ from pathlib import Path
 
 MONTHS = tuple(f"2038-{n:02}" for n in range(1, 6))
 ENTITY = "U1"
+# Contract types reported per mishandled billing ticket. A finding of one of these types names that ticket in
+# `affected`; its other evidence (batch, contract) only corroborates.
+CONTRACT_TYPES = ("principal_recovery", "retention_split", "service_credit", "investor_rebate", "quality_holdback",
+                  "carrier_pass_through")
 CHART = {
     "1000": "USD operating bank", "1010": "USD custody bank", "1100": "Trade and settlement receivables",
     "1110": "Retention receivable", "1150": "Seller advances", "1190": "Refund allowance",

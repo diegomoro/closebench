@@ -34,7 +34,7 @@ Write one UTF-8 JSON object, `findings.json`. Use an empty array for any section
 - `evidence`: the actual export record IDs (row IDs, tickets, traces, document refs) that prove the cause.
 - `cause`: one plain sentence. `confidence`: a number from 0 to 1.
 
-**Grouped findings.** You may report several errors of one type that share the entity, the account set and the direction as one entry, if you list every member with its own amount and evidence. The members must add up to the entry's `amount_cents`. The scorer splits the entry into its members and scores each one as a separate finding, so a group is worth exactly what its members are worth. A combined entry without `members` is one finding of the wrong unit, so it matches nothing. A group whose members do not add up counts as one false alarm.
+**Grouped findings.** You may report several errors of one type that share the entity, the account set and the direction as one entry, if you list every member with its own amount and evidence. The members must add up to the entry's `amount_cents`. The scorer splits the entry into its members and scores each one as a separate finding, so a group is worth exactly what its members are worth. A combined entry without `members` is one finding of the wrong unit, so it matches nothing. A group whose members do not add up, or that has a member without a positive integer `amount_cents`, counts as one false alarm. Once the amounts add up, each member is checked on its own: a member with malformed evidence is one false alarm, and the other members still score.
 
 ```json
 {"type": "duplicate_bill", "entity": "U1", "accounts": ["2000", "5000"], "amount_cents": 30460, "direction": "debit",

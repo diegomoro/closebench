@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.2.1 (2026-12-05)
+
+This release closes the gaps found by the AI-assisted second review of 0.2.0 in docs/SECOND_REVIEW.md. It changes scoring rules, the staged instructions and the set 3 onboarding notes. An answer that relied on one of the closed gaps scores lower under 0.2.1. Answers that follow the documented rules score the same, and so do the oracle and the reference baseline. CONTRIBUTING.md would call for 0.3.0 for a scoring change. The release owner chose a patch number because 0.2.0 was not published before this review.
+
+Every case the review describes is a regression test in `tests/test_second_review.py`.
+
+### Blocking findings
+
+1. **Brought-forward items in set 3.** The scorer now keeps one record per item in `exports/open_items.csv`: entity, area, field, and the IDs that identify it. Those IDs are the bank trace, any document, and the client's journal ID for either from this or any earlier month. A question is neutral only when it is a genuine follow-up to one carried item. It must name that item's entity, area and field, be phrased as a question and cite only that item's records. Only one follow-up per item is neutral. A current question that also cites a carried item's record no longer earns credit. In `field-13-d3/2036-09`, an unrelated question about a training invoice now costs one with or without July's trace added. A follow-up citing only July's journal ID `N9E4FC95DCC66` is neutral, like one citing trace `NCF9C36FFE4EB`. A valid current question that also cites the old trace is an over-ask. The test also checks every carried item in all 40 dev closes that have them (180 items).
+2. **Designated affected ticket in set 4.** The six contract types (`principal_recovery`, `retention_split`, `service_credit`, `investor_rebate`, `quality_holdback`, `carrier_pass_through`) now require a new text field, `affected`. It names the one mishandled billing ticket: legacy ticket, cloud ticket or work order, with aliases resolved. `evidence` may add the batch, the contract or the twin as corroboration, but it never stands in for `affected`. The field is defined in `closebench/specs/set4.md`, which is part of every staged set 4 prompt, and in docs/SCORING.md and TASKS.md. The test repeats the review's sweep over all 24 dev contract findings. The twin alone, both twins in `evidence` without `affected`, and `affected` naming the twin each fail 24/24. `affected` naming the right ticket, with the twin cited in `evidence`, passes 24/24. A rate reissue keeps its approval-plus-ticket-or-batch rule, and a pattern keeps its every-member rule.
+   - **Same gap, other types (not in the review).** Citing both invoices of a `cost_class` swap on both findings earned 2/2 without saying which invoice moved which way. For every other single-record set 4 type, a finding that also cites the affected record of another item of the same type now matches neither. In `book-12-d2/2038-04` that answer now scores two misses and two false alarms. The oracle still scores 100.00, so no answer-key item cites another same-type item's main record.
+3. **Release hygiene: the owner's decision, no history rewrite.** The release owner decided to keep the history as it is. It keeps:
+   - the `Co-Authored-By` trailers that name the AI model, as honest AI attribution;
+   - the maintainer's name in the citation, contribution guide, data-license attribution and archived reviews;
+   - the public organizations named in related work and in the archived reviews.
+
+   The e-mail exclusion is scoped to allow the author's GitHub noreply address and these co-author trailers. Historical placeholder author addresses under invalid domains stay as they are.
+
+### Should-fix findings
+
+- **Malformed or self-contradictory trust blocks.** A missing or malformed `coverage` or `pending` list now survives normalization as invalid. Before, it became an empty list. Such a list fails the grade, so `"pending": "unknown"` no longer passes as "nothing pending", and neither does omitting `pending`. `coverage` must state exactly the required feeds, so an extra row such as a made-up account 9999 fails. Each coverage fact must contain the `covered_through` key, with `null` when no statement was delivered. The spec, docs/SCORING.md and TASKS.md say so. Tests cover `book-9-d4/2038-03` and `book-10-d5/2038-05`.
+- **Original should-fix 1, carried items (now complete).** Covered by blocking finding 1 above. Extra unrelated evidence makes a follow-up an over-ask, and the client's journal ID for a carried trace counts as that trace in any month.
+
+### Minor findings
+
+- **Q measures the identified decision.** The README now says directly that Q does not evaluate whether a client could act on the sentence. The participant instructions still ask for the specific question.
+- **Group totals versus bad members.** `closebench/scoring.py`, `closebench/specs/output.md` and docs/SCORING.md now separate the two cases. A group with invalid structure, a nonpositive member amount or inconsistent totals is one false alarm. Once the amounts add up, each member is checked on its own, so a member with malformed evidence is one false alarm and the others still score. A test covers the two-discharge example in `field-9-d4/2036-09`: one match, one miss and one false alarm.
+
+### Measured on 0.2.1
+
+- Tests: 90 pass (`python -m unittest discover -s tests -t .`), up from 75.
+- Oracle: 100.00 on every set of the full dev split.
+- Reference baseline: 21.51 (set 1 31.09, set 2 25.00, set 3 20.45, set 4 9.51), unchanged from 0.2.0. The baseline's questions cite only current traces, it reports no contract-type findings and it always states both trust lists.
+- Leak check: passes on the full dev staging (72 tasks), with a separate `agent check`, and on a three-per-set sample with sample seed 1. The staged set 4 prompts contain the `affected` rule, and all 20 staged set 3 onboarding notes contain the follow-up rule.
+- Dev data: only `onboarding.md` changed, in all 20 set 3 companies. Answer keys and every other generated file are byte-identical. `tests/dev_fingerprints.json` is regenerated for set 3.
+
+### Format changes
+
+- Set 4 findings of the six contract types need `affected` (a text field). It is validated like the other text fields: a non-text value makes the finding malformed.
+- Set 4 `trust.coverage` and `trust.pending` are required lists, and every coverage fact needs the `covered_through` key.
+
 ## 0.2.0 (2026-12-05)
 
 This release changes the scoring rules, the staged instructions and the generated set 3 and set 4 data, so 0.2.0 scores are not comparable with 0.1.0 scores. The six practice-round rows on LEADERBOARD.md keep their original 0.1.0 scores and are labelled as such. They have not been rescored.

@@ -6,7 +6,7 @@ This set extends the shared output format with `status`, `patterns` and `trust`,
 
 | Output field | Required content |
 |---|---|
-| `findings` | One object per individually reportable item (see the unit table below). Retain `type`, `entity`, `accounts`, `amount_cents`, `direction`, `evidence`, `cause` and numeric `confidence`. Add `status` with value `confirmed` or `needs investigation`. |
+| `findings` | One object per individually reportable item (see the unit table below). Retain `type`, `entity`, `accounts`, `amount_cents`, `direction`, `evidence`, `cause` and numeric `confidence`. Add `status` with value `confirmed` or `needs investigation`. For the six contract types, add `affected`: the ID of the one mishandled billing ticket. |
 | `patterns` | An array using the finding format. Report one total for a reportable recurring difference. Cite a public transaction or advice for each member. Omit individual members from findings. |
 | `unverified` | An array of objects containing `entity`, `area`, `field`, `evidence` and `reason`. Use one question about the missing decision per item. Cite the affected transaction or its linked document. |
 | `trust` | An object containing `grade` (`high`, `medium` or `low`), `coverage` and `pending` (structured facts, below) and optionally `reasons` (sentences) and `evidence`. |
@@ -19,7 +19,7 @@ Materiality: report every confirmed correction or exposure at or above the engag
 | Type | One finding per | Cite |
 |---|---|---|
 | `final_rate_omitted` | approved reissue | the reissue and its affected ticket or batch |
-| `principal_recovery`, `retention_split`, `service_credit`, `investor_rebate`, `quality_holdback`, `carrier_pass_through` | mishandled billing ticket | the ticket |
+| `principal_recovery`, `retention_split`, `service_credit`, `investor_rebate`, `quality_holdback`, `carrier_pass_through` | mishandled billing ticket | the ticket in `affected`; its batch or the contract may be cited in `evidence` |
 | `stale_cash_advice` | bank transaction | the transaction and its collections advice |
 | `collection_fees_netted` | month (a pattern) | one record of every member |
 | `cash_rounding` | never reportable on its own: always below the threshold | |
@@ -48,7 +48,7 @@ Use the following area and document field names for a client question. The reaso
 
 ### Matching in this set
 
-A finding must also agree on `status`. Cite every supporting record for a stale cash advice, an opening deposit, an unsupported allowance, a wrong-way reversal and a control exception: the transaction and each document or historical row it depends on. For a final rate, cite the approved reissue and the affected ticket or batch. For other types, cite the affected ticket or transaction. A pattern must cite at least one record from every member. A difference below the engagement threshold that is not part of a material pattern is noise: reporting it is a false alarm.
+A finding must also agree on `status`. Cite every supporting record for a stale cash advice, an opening deposit, an unsupported allowance, a wrong-way reversal and a control exception: the transaction and each document or historical row it depends on. For a final rate, cite the approved reissue and the affected ticket or batch. For the six contract types, `affected` must name the one mishandled ticket (legacy ticket, cloud ticket or work order). `evidence` may add the batch, the contract or any other corroborating record, but citing records in `evidence` never stands in for `affected`: a batch can hold an equal-value twin that was booked correctly. For other types, cite the affected invoice, acceptance or transaction, and do not also cite the affected record of another item of the same type (both invoices of a cost swap): such a finding leaves open which record it is about and matches neither. A pattern must cite at least one record from every member. A difference below the engagement threshold that is not part of a material pattern is noise: reporting it is a false alarm.
 
 Identifiers the files link to the same event are interchangeable as evidence: a cloud billing ticket, its work order (`dispatch_archive.csv`) and the legacy ticket it replaces (`dispatch_archive.csv`, `migration_crosswalk.csv`), and the client's journal ID for its source record. A reissue still needs both the approval and an identifier of its affected ticket or batch.
 
@@ -56,7 +56,7 @@ A client question counts when it names the right entity, area and field, its rea
 
 ### Trust facts
 
-`coverage` states each required bank feed once: `account` (`1000` for the operating bank, `1010` for the custody bank), `required_through` (the date the close needs, as YYYY-MM-DD), `covered_through` (the last day the delivered statement covers, or `null` if none was delivered) and `evidence` (the statement row, or for 1010 the custodian delivery record or the custody statement; at most 4 IDs). `pending` lists every open item once: `item` (the bank trace of a pending client decision, or the transaction under investigation) and `status` (`client decision` or `investigation`). Use an empty list when nothing is pending.
+`coverage` states exactly the required bank feeds, each once: `account` (`1000` for the operating bank, `1010` for the custody bank), `required_through` (the date the close needs, as YYYY-MM-DD), `covered_through` (the last day the delivered statement covers, or `null` if none was delivered; the key is required either way) and `evidence` (the statement row, or for 1010 the custodian delivery record or the custody statement; at most 4 IDs). `pending` lists every open item once: `item` (the bank trace of a pending client decision, or the transaction under investigation) and `status` (`client decision` or `investigation`). Use an empty list when nothing is pending. Both lists are required: a missing or malformed list, an extra feed or a coverage fact without `covered_through` makes the grade wrong.
 
 ```json
 "trust": {

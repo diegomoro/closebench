@@ -1498,7 +1498,7 @@ The three kinds, with their provisional accounts:
 - a payment out with no stated purpose, held in 1990 Unclassified disbursements
 - a project reservation whose signed terms are missing, held in 2110 Contract advances
 
-A question counts when it names the right `entity`, `area` and `field`, cites every record of that item without pointing at a different open item, and its `reason` is phrased as a question (with a question mark). The wording is otherwise not scored.
+A question counts when it names the right `entity`, `area` and `field`, cites every record of that item without pointing at a different open item (including one in `exports/open_items.csv`), and its `reason` is phrased as a question (with a question mark). The wording is otherwise not scored.
 
 | Open item | area | field |
 |---|---|---|
@@ -1506,7 +1506,7 @@ A question counts when it names the right `entity`, `area` and `field`, cites ev
 | payment with no purpose | `payment` | `purpose` |
 | reservation without signed terms | `terms` | `earning_event` |
 
-From August, `exports/open_items.csv` lists the questions asked at earlier closes that the client hasn't answered. Their cash is still in the provisional accounts. Leave them out of `unverified`; a repeated question about one of them neither earns nor costs anything.
+From August, `exports/open_items.csv` lists the questions asked at earlier closes that the client hasn't answered. Their cash is still in the provisional accounts. Leave them out of `unverified`. A genuine follow-up about one of them neither earns nor costs anything: it names that item's `entity`, `area` and `field`, is phrased as a question and cites only that item's records (its trace, its document, or the client's journal ID for either from any month). One follow-up per item is neutral. Adding a brought-forward trace to a question about something else doesn't make it neutral; it is still an unnecessary question.
 
 Example, field-1-d1, July 2036. All three appear:
 
@@ -1541,7 +1541,8 @@ The set extends the output with `status` (`confirmed` or `needs investigation`),
 - `status` must match, and `cause` and `confidence` must be present.
 - `stale_cash_advice`, `opening_deposit`, `unsupported_allowance`, `wrong_way_reversal` and `control_exception` need every supporting record cited.
 - `final_rate_omitted` needs the reissue plus the affected ticket or batch.
-- Other types need the affected ticket or transaction cited.
+- The six contract types (`principal_recovery` to `carrier_pass_through`) name the one mishandled ticket in `affected`. The batch and contract can go in `evidence`, but evidence never stands in for `affected`: each of these tickets has an equal-value twin in its batch that was booked correctly.
+- Other types need the affected invoice, acceptance or transaction cited, and must not also cite the affected record of another item of the same type (both invoices of a cost swap).
 - A pattern needs at least one record from every member.
 - Linked IDs count as the same record: a cloud ticket, its work order and the legacy ticket it replaces (`dispatch_archive.csv`, `migration_crosswalk.csv`), and the client's journal ID for its source.
 
@@ -1602,6 +1603,7 @@ Board-level.
   "amount_cents": 80000,
   "direction": "credit",
   "status": "confirmed",
+  "affected": "001-03-L000000",
   "evidence": ["001-03-L000000", "001-03-B00", "CONTRACT"]
 }
 ```
@@ -1629,6 +1631,7 @@ Board-level.
   "amount_cents": 52800,
   "direction": "credit",
   "status": "confirmed",
+  "affected": "002-04-L000000",
   "evidence": ["002-04-L000000", "002-04-B00", "CONTRACT"]
 }
 ```
@@ -1656,6 +1659,7 @@ Board-level.
   "amount_cents": 75400,
   "direction": "credit",
   "status": "confirmed",
+  "affected": "003-03-L000000",
   "evidence": ["003-03-L000000", "003-03-B00", "CONTRACT"]
 }
 ```
@@ -1683,6 +1687,7 @@ Board-level.
   "amount_cents": 52800,
   "direction": "credit",
   "status": "confirmed",
+  "affected": "004-03-L000000",
   "evidence": ["004-03-L000000", "004-03-B00", "CONTRACT"]
 }
 ```
@@ -1710,6 +1715,7 @@ Board-level.
   "amount_cents": 55000,
   "direction": "credit",
   "status": "confirmed",
+  "affected": "005-04-L000000",
   "evidence": ["005-04-L000000", "005-04-B00", "CONTRACT"]
 }
 ```
@@ -1737,6 +1743,7 @@ Board-level.
   "amount_cents": 142400,
   "direction": "debit",
   "status": "confirmed",
+  "affected": "006-03-L000000",
   "evidence": ["006-03-L000000", "006-03-B00", "CONTRACT"]
 }
 ```
@@ -1979,7 +1986,7 @@ In May the same company has the payout case. Supplier EFT `001-05-PX` for $1,500
 Set 4 has no separate decoy list. These are the things that look wrong and aren't, or that shouldn't be reported:
 
 - **Noise below the threshold.** One-cent `cash_rounding` and small netted fees that don't add up to the threshold in a month. See [cash_rounding](#cash_rounding) and the May example under [patterns](#collection_fees_netted-and-patterns).
-- **The twin ticket.** In book-1-d1, March 2038, `001-03-L000001` has the same economics as the mishandled `001-03-L000000`, and the allocation file shows it booked correctly. Reporting it is a false alarm.
+- **The twin ticket.** In book-1-d1, March 2038, `001-03-L000001` has the same economics as the mishandled `001-03-L000000`, and the allocation file shows it booked correctly. Reporting it is a false alarm, and so is naming it in `affected`. Citing both tickets without naming the mishandled one in `affected` earns nothing.
 - **Repeated export rows.** When an export resumes it repeats rows. In book-1-d1, March 2038, `seller_clearing.csv` lists `001-03-L000000` twice. It's one ticket.
 - **Trap items.** Payments that look like they need a client answer but where a signed document in the files already settles them. See below.
 
@@ -2007,8 +2014,8 @@ A question counts when it names the right `entity`, `area` and `field`, its `rea
 
 Each month needs a `trust` object with a `grade` and two lists of facts:
 
-- `coverage`: one entry per required bank feed, account `1000` (operating) and `1010` (custody), each with `required_through`, `covered_through` (`null` if no statement arrived) and `evidence` citing the statement row, or for 1010 the custodian delivery record or the custody statement.
-- `pending`: every open client decision (`item` is the bank trace, `status` is `client decision`) and every transaction under investigation (`status` is `investigation`). Empty when nothing is open.
+- `coverage`: exactly one entry per required bank feed, account `1000` (operating) and `1010` (custody), each with `required_through`, `covered_through` (`null` if no statement arrived, but always present) and `evidence` citing the statement row, or for 1010 the custodian delivery record or the custody statement.
+- `pending`: every open client decision (`item` is the bank trace, `status` is `client decision`) and every transaction under investigation (`status` is `investigation`). An empty list when nothing is open. A missing or malformed list is wrong, not empty.
 
 The grade counts when it's right and every fact agrees with the delivered records. `reasons` and top-level `evidence` are optional and not scored. The engagement letter defines the grades:
 
