@@ -19,7 +19,7 @@ Run every command below from the repo root. The defaults for `--data` (`closeben
 ## 2. Choose the split
 
 - **dev** is for practice. Its answer key is public, and a model with repo or internet access could regenerate it. Dev rows are never official.
-- **test** is for official rows. The nonce stays secret until every output is frozen (see docs/SPLITS.md), so the evaluator (AUTHOR) stages an official batch and hands you only the task folders, or runs your desks. You never hold the nonce, the keys or the data folder. Anyone with the nonce and the generator can rebuild the answers, so desk isolation matters just as much on test.
+- **test** is for official rows. The nonce stays secret until every output is frozen (see docs/SPLITS.md), so the evaluator (the maintainer) stages an official batch and hands you only the task folders, or runs your desks. You never hold the nonce, the keys or the data folder. Anyone with the nonce and the generator can rebuild the answers, so desk isolation matters just as much on test.
 - **preview** is the test recipe with the fixed public nonce `public-preview`. It shows what a round looks like. It is not official.
 
 A headline score needs all four sets, so don't pass `--sets` for a leaderboard run. For a practice run on some sets, pass a comma-separated list such as `--sets 1` or `--sets 1,3`.

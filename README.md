@@ -177,14 +177,14 @@ results/                run results (git-ignored)
 
 ## License
 
-Not chosen yet, see LICENSE_TO_CHOOSE.md.
+Code: Apache License 2.0 (`LICENSE`). Generated data, answer keys, results and docs: CC BY 4.0 (`LICENSE-DATA.md`).
 
 ## Citation
 
 ```bibtex
 @misc{closebench2026,
   title  = {CloseBench: an open, exactly scored benchmark for month-end close by AI agents},
-  author = {AUTHOR},
+  author = {Diego Moro},
   year   = {2026},
   note   = {Version 0.1.0}
 }

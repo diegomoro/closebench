@@ -30,7 +30,6 @@ Every company, person, vendor, customer and address in CloseBench is invented. K
 - Use invented names only, in data, examples, specs, tests and docs.
 - Never add real client data, real people, real e-mail addresses or anything copied from a real ledger.
 - Use relative repo paths in docs and code (for example `closebench/scoring.py`), not paths from your own machine.
-- Use `AUTHOR` where an author or maintainer name would go.
 
 ## Add a finding type to an existing set
 
@@ -82,4 +81,4 @@ Delete `closebench-data/dev` first if the generator changed, so the companies ar
 3. Send the row together with `results/<label>/` (`score.json`, `SCOREBOARD.md`, `months.csv`, and for agent runs `tasks.json` and `outputs/`) and, for agent runs, your `run-log.csv`. The `results/` folder is git-ignored, so attach it to the submission rather than committing it.
 4. State the isolation method, the model version, the effort setting and the per-desk time limit. Say whether any desk produced no output.
 
-Official rows need a test round run by the evaluator, all four sets and a passed leak check. AUTHOR reviews submissions. After the reveal, anyone can check the nonce against the commitment and regenerate the round to check a score.
+Official rows need a test round run by the evaluator, all four sets and a passed leak check. The maintainer, Diego Moro, reviews submissions. After the reveal, anyone can check the nonce against the commitment and regenerate the round to check a score.

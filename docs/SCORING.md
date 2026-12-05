@@ -108,7 +108,7 @@ Recall alone rewards reporting everything, and precision alone rewards reporting
 
 Detection carries the most weight because finding the errors is the main job. Exact close gets 0.20 because a fully right trial balance is all or nothing and shows the whole correction set holds together. Board recall gets 0.15 so that missing a big error hurts more than missing a small one. Questions and trust grade get 0.15 each because they measure judgment: knowing when to ask, when not to guess, and when a month can't be closed.
 
-These weights are a judgment call. AUTHOR may revise them before version 1.0, and any change will be noted with the release.
+These weights are a judgment call. The maintainer may revise them before version 1.0, and any change will be noted with the release.
 
 ## Original pass mark
 

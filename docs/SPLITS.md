@@ -44,7 +44,7 @@ The CLI refuses a test nonce shorter than 32 characters.
 ## Running a round
 
 1. Participants freeze their engine or agent setup before the round opens.
-2. The evaluator (AUTHOR) runs `python -m closebench nonce new` and publishes only the commitment, with the round's CloseBench version.
+2. The evaluator (the maintainer) runs `python -m closebench nonce new` and publishes only the commitment, with the round's CloseBench version.
 3. The evaluator generates the split and runs each entry, keeping the nonce and the generated data private:
 
    ```
