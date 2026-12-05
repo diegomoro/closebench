@@ -1506,7 +1506,7 @@ A question counts when it names the right `entity`, `area` and `field`, cites ev
 | payment with no purpose | `payment` | `purpose` |
 | reservation without signed terms | `terms` | `earning_event` |
 
-From August, `exports/open_items.csv` lists the questions asked at earlier closes that the client hasn't answered. Their cash is still in the provisional accounts. Leave them out of `unverified`. A genuine follow-up about one of them neither earns nor costs anything: it names that item's `entity`, `area` and `field`, is phrased as a question and cites only that item's records (its trace, its document, or the client's journal ID for either from any month). One follow-up per item is neutral. Adding a brought-forward trace to a question about something else doesn't make it neutral; it is still an unnecessary question.
+From August, `exports/open_items.csv` lists the questions asked at earlier closes that the client hasn't answered. Their cash is still in the provisional accounts. Leave them out of `unverified`. A follow-up about one of them neither earns nor costs anything when it names that item's `entity`, `area` and `field`, is phrased as a question and cites only that item's own records (its trace, its document, a record the files tie to either such as a reservation's signed-terms reference, or the client's journal ID for any of these from any month). The check reads these structured fields and records, not the prose. One follow-up per item is neutral. Adding a brought-forward record (trace, document or signed-terms reference) to a question about something else doesn't make it neutral; it is still an unnecessary question.
 
 Example, field-1-d1, July 2036. All three appear:
 
@@ -1542,7 +1542,7 @@ The set extends the output with `status` (`confirmed` or `needs investigation`),
 - `stale_cash_advice`, `opening_deposit`, `unsupported_allowance`, `wrong_way_reversal` and `control_exception` need every supporting record cited.
 - `final_rate_omitted` needs the reissue plus the affected ticket or batch.
 - The six contract types (`principal_recovery` to `carrier_pass_through`) name the one mishandled ticket in `affected`. The batch and contract can go in `evidence`, but evidence never stands in for `affected`: each of these tickets has an equal-value twin in its batch that was booked correctly.
-- Other types need the affected invoice, acceptance or transaction cited, and must not also cite the affected record of another item of the same type (both invoices of a cost swap).
+- Other types need the affected invoice, acceptance or transaction cited. You may also name it in `affected`; then the counterpart invoice of a cost swap can go in `evidence` as corroboration, and a wrong `affected` fails. Without `affected`, don't also cite the affected record of another item of the same type (both invoices of a cost swap).
 - A pattern needs at least one record from every member.
 - Linked IDs count as the same record: a cloud ticket, its work order and the legacy ticket it replaces (`dispatch_archive.csv`, `migration_crosswalk.csv`), and the client's journal ID for its source.
 
@@ -1550,7 +1550,7 @@ The set extends the output with `status` (`confirmed` or `needs investigation`),
 
 These seven types (`final_rate_omitted` plus one per business model) all come from the certified billing runs. Each billing line has a quantity, a unit rate and an `ancillary` amount whose meaning depends on the contract. `handover/signed_terms.csv` gives the rule and a percentage. The client's billing journal is per batch, and `client_close/enterprise_allocations.csv` breaks it down per ticket, which is how you see which ticket went wrong.
 
-A detail that catches people. The first two lines in each month, `L000000` and `L000001`, have identical economics (80 units at $120.00, $800.00 ancillary). Only one was mishandled. The other is booked correctly, so cite the right one.
+A detail that catches people. The first two lines in each month, `L000000` and `L000001`, have identical economics (80 units at $120.00, $800.00 ancillary). Only one was mishandled, and which one varies from month to month: the ID and the row order say nothing about it. The allocation file shows which one was booked wrong, so name that one in `affected`.
 
 The rate in the examples below is the one in the signed terms. From mid-April a signed change order can raise it, so check `signed_change_order.csv` for the billing date.
 
@@ -1588,7 +1588,7 @@ Board-level.
 
 **How to spot it.** The signed terms say to deduct commission and the documented principal recovery (the `ancillary` amount) from each seller remittance. Compare the ticket's allocation with that split.
 
-**Example, book-1-d1, March 2038.** Ticket `001-03-L000000` in batch `001-03-B00` is 80 units at $120.00 ($9,600.00) with an $800.00 advance repayment. The correct split is $504.00 commission (5.25%), $800.00 to 1150 Seller advances and $8,296.00 to the seller. The allocation file shows the client credited 2210 with $9,096.00 and nothing to 1150. Its twin, `001-03-L000001`, is booked correctly.
+**Example, book-1-d1, March 2038.** Ticket `001-03-L000001` in batch `001-03-B00` is 80 units at $120.00 ($9,600.00) with an $800.00 advance repayment. The correct split is $504.00 commission (5.25%), $800.00 to 1150 Seller advances and $8,296.00 to the seller. The allocation file shows the client credited 2210 with $9,096.00 and nothing to 1150. Its twin, `001-03-L000000`, is booked correctly.
 
 | Account | Debit | Credit |
 |---|---:|---:|
@@ -1603,8 +1603,8 @@ Board-level.
   "amount_cents": 80000,
   "direction": "credit",
   "status": "confirmed",
-  "affected": "001-03-L000000",
-  "evidence": ["001-03-L000000", "001-03-B00", "CONTRACT"]
+  "affected": "001-03-L000001",
+  "evidence": ["001-03-L000001", "001-03-B00", "CONTRACT"]
 }
 ```
 
@@ -1644,7 +1644,7 @@ Board-level.
 
 **How to spot it.** The signed terms bill the price less the service credit (the `ancillary`), then less the 5.75% reseller discount.
 
-**Example, book-3-d3, March 2038.** Ticket `003-03-L000000` in batch `003-03-B00` is $9,600.00 with an $800.00 service credit. The reseller owes ($9,600.00 − $800.00) × 94.25% = $8,294.00. The client billed $9,600.00 × 94.25% = $9,048.00, which is $754.00 too much.
+**Example, book-3-d3, March 2038.** Ticket `003-03-L000001` in batch `003-03-B00` is $9,600.00 with an $800.00 service credit. The reseller owes ($9,600.00 − $800.00) × 94.25% = $8,294.00. The client billed $9,600.00 × 94.25% = $9,048.00, which is $754.00 too much.
 
 | Account | Debit | Credit |
 |---|---:|---:|
@@ -1659,8 +1659,8 @@ Board-level.
   "amount_cents": 75400,
   "direction": "credit",
   "status": "confirmed",
-  "affected": "003-03-L000000",
-  "evidence": ["003-03-L000000", "003-03-B00", "CONTRACT"]
+  "affected": "003-03-L000001",
+  "evidence": ["003-03-L000001", "003-03-B00", "CONTRACT"]
 }
 ```
 
@@ -1672,7 +1672,7 @@ Board-level.
 
 **How to spot it.** The signed terms bill the block fee less the delegated fee (the `ancillary`), then less the 6% rebate.
 
-**Example, book-4-d4, March 2038.** Ticket `004-03-L000000` in batch `004-03-B00` is $9,600.00 less an $800.00 delegated fee, so $8,800.00. The rebate is 6% of that, $528.00. The client billed $8,800.00 instead of $8,272.00.
+**Example, book-4-d4, March 2038.** Ticket `004-03-L000001` in batch `004-03-B00` is $9,600.00 less an $800.00 delegated fee, so $8,800.00. The rebate is 6% of that, $528.00. The client billed $8,800.00 instead of $8,272.00.
 
 | Account | Debit | Credit |
 |---|---:|---:|
@@ -1687,8 +1687,8 @@ Board-level.
   "amount_cents": 52800,
   "direction": "credit",
   "status": "confirmed",
-  "affected": "004-03-L000000",
-  "evidence": ["004-03-L000000", "004-03-B00", "CONTRACT"]
+  "affected": "004-03-L000001",
+  "evidence": ["004-03-L000001", "004-03-B00", "CONTRACT"]
 }
 ```
 
@@ -1728,7 +1728,7 @@ Board-level.
 
 **How to spot it.** The signed terms say to bill the shipper at tariff and owe the carrier its linehaul (the `ancillary`) plus 6.5% of tariff for fuel. Revenue is the remainder.
 
-**Example, book-6-d1, March 2038.** Ticket `006-03-L000000` in batch `006-03-B00` is a $9,600.00 tariff. The carrier is owed $800.00 + 6.5% × $9,600.00 = $1,424.00, so revenue should be $8,176.00. The client booked $9,600.00 of revenue and $1,424.00 of 6100 cost.
+**Example, book-6-d1, March 2038.** Ticket `006-03-L000001` in batch `006-03-B00` is a $9,600.00 tariff. The carrier is owed $800.00 + 6.5% × $9,600.00 = $1,424.00, so revenue should be $8,176.00. The client booked $9,600.00 of revenue and $1,424.00 of 6100 cost.
 
 | Account | Debit | Credit |
 |---|---:|---:|
@@ -1743,8 +1743,8 @@ Board-level.
   "amount_cents": 142400,
   "direction": "debit",
   "status": "confirmed",
-  "affected": "006-03-L000000",
-  "evidence": ["006-03-L000000", "006-03-B00", "CONTRACT"]
+  "affected": "006-03-L000001",
+  "evidence": ["006-03-L000001", "006-03-B00", "CONTRACT"]
 }
 ```
 
@@ -1986,7 +1986,7 @@ In May the same company has the payout case. Supplier EFT `001-05-PX` for $1,500
 Set 4 has no separate decoy list. These are the things that look wrong and aren't, or that shouldn't be reported:
 
 - **Noise below the threshold.** One-cent `cash_rounding` and small netted fees that don't add up to the threshold in a month. See [cash_rounding](#cash_rounding) and the May example under [patterns](#collection_fees_netted-and-patterns).
-- **The twin ticket.** In book-1-d1, March 2038, `001-03-L000001` has the same economics as the mishandled `001-03-L000000`, and the allocation file shows it booked correctly. Reporting it is a false alarm, and so is naming it in `affected`. Citing both tickets without naming the mishandled one in `affected` earns nothing.
+- **The twin ticket.** In book-1-d1, March 2038, `001-03-L000000` has the same economics as the mishandled `001-03-L000001`, and the allocation file shows it booked correctly. Reporting it is a false alarm, and so is naming it in `affected`. Citing both tickets without naming the mishandled one in `affected` earns nothing.
 - **Repeated export rows.** When an export resumes it repeats rows. In book-1-d1, March 2038, `seller_clearing.csv` lists `001-03-L000000` twice. It's one ticket.
 - **Trap items.** Payments that look like they need a client answer but where a signed document in the files already settles them. See below.
 
@@ -2014,7 +2014,7 @@ A question counts when it names the right `entity`, `area` and `field`, its `rea
 
 Each month needs a `trust` object with a `grade` and two lists of facts:
 
-- `coverage`: exactly one entry per required bank feed, account `1000` (operating) and `1010` (custody), each with `required_through`, `covered_through` (`null` if no statement arrived, but always present) and `evidence` citing the statement row, or for 1010 the custodian delivery record or the custody statement.
+- `coverage`: exactly one entry per required bank feed, account `1000` (operating) and `1010` (custody), each with `required_through`, `covered_through` (`null` if no statement arrived, but always present) and `evidence` citing the statement row, or for 1010 the custodian delivery record or the custody statement. Every ID you cite must be a record that was actually delivered for that feed and month.
 - `pending`: every open client decision (`item` is the bank trace, `status` is `client decision`) and every transaction under investigation (`status` is `investigation`). An empty list when nothing is open. A missing or malformed list is wrong, not empty.
 
 The grade counts when it's right and every fact agrees with the delivered records. `reasons` and top-level `evidence` are optional and not scored. The engagement letter defines the grades:

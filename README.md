@@ -68,7 +68,7 @@ python -m closebench agent score --tasks ../cb-runs/demo/tasks --keys ../cb-runs
 # See a sample agent prompt
 python -m closebench agent prompt --set 1
 
-# Run the tests (75 tests, about 3 minutes)
+# Run the tests (106 tests, about 3 minutes)
 python -m unittest discover -s tests -t .
 ```
 
@@ -96,7 +96,7 @@ A client question is scored on its structured fields: the entity, the area and f
 
 ## Results
 
-Dev split, 72 companies and 216 scored company-months, CloseBench 0.2.1.
+Dev split, 72 companies and 216 scored company-months, CloseBench 0.2.2.
 
 | Run | Headline | Set 1 | Set 2 | Set 3 | Set 4 |
 | --- | --- | --- | --- | --- | --- |
@@ -132,6 +132,18 @@ CloseBench covers three gaps:
 - It scores when an agent should ask the client instead of guessing, and penalizes both guesses and needless questions.
 - It grades whether the whole month is safe to close (a trust grade and an exact rebuilt trial balance), not single entries.
 - It scores fresh consecutive closes exactly. Each round's companies are newly generated, and a deterministic scorer compares the output with a planted answer key, with no model or human judge.
+
+## Reviews
+
+Three AI-assisted reviews checked CloseBench before its first release after 0.1.0. Each rebuilt cases on the public dev split and reran the scorer. Each finding became a regression test.
+
+| Review | Version checked | Verdict | Fixes landed in |
+| --- | --- | --- | --- |
+| Answer-key review (docs/ANSWER_KEY_REVIEW.md) | 0.1.0 | Publish after the listed blocking fixes | 0.2.0, `tests/test_review_cases.py` |
+| Second review (docs/SECOND_REVIEW.md) | 0.2.0 | Publish after the listed blocking fixes | 0.2.1, `tests/test_second_review.py` |
+| Targeted check (docs/THIRD_CHECK.md) | 0.2.1 | Publish after the listed blocking fixes | 0.2.2, `tests/test_third_check.py` |
+
+CHANGELOG.md lists each finding and its fix. No human accountant has reviewed the answer keys yet.
 
 ## Honest limits
 
@@ -188,6 +200,6 @@ Code: Apache License 2.0 (`LICENSE`). Generated data, answer keys, results and d
   title  = {CloseBench: an open, exactly scored benchmark for month-end close by AI agents},
   author = {Diego Moro},
   year   = {2026},
-  note   = {Version 0.2.1}
+  note   = {Version 0.2.2}
 }
 ```

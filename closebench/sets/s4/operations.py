@@ -1,4 +1,5 @@
 """The six contracts use different billing bases and recognition rules."""
+import random
 from collections import Counter
 from .common import pair, table
 
@@ -34,8 +35,20 @@ def posting(kind, units, rate, ancillary, bps):
     carrier = ancillary+share
     return {"1100":gross, "2000":-carrier, "4000":-(gross-carrier)}
 
+def misbooked_twin(book, difficulty):
+    """Which of the two equal-value enterprise tickets (0 or 1) was mishandled this month.
+
+    A separate draw, so the main generator's stream (and every other generated file) is unchanged. It depends on the
+    company's knobs, which are salted in test rounds, and on the month, never on the tickets' IDs or row order.
+    """
+    knobs = ",".join(f"{name}={book.k[name]}" for name in sorted(book.k))
+    return random.Random(f"closebench-twin:{knobs}:{difficulty}:{book.month}").randrange(2)
+
 def build(book, kind, difficulty, rng, old_rate, new_rate):
     month, index = book.month, book.index
+    # The two tickets share batch, day, units, rate and ancillary amount; which one is mishandled is a coin flip
+    # independent of ID, file order and work-order or cloud sequence.
+    twin = misbooked_twin(book, difficulty)
     model, stem, qcol, pricecol, othercol, terms = MODELS[kind]
     size = [36, 84, 320, 1600, 20040][difficulty-1]
     batches = 4 if difficulty<4 else 12
@@ -60,8 +73,8 @@ def build(book, kind, difficulty, rng, old_rate, new_rate):
         current_rate = new_rate if index>3 or (index==3 and day>=15) else old_rate
         leg = posting(kind, units, rate, extra, current_rate)
         totals[b].update(leg)
-        if n==0 and index>=2 and (book.k['mix']+index)%3 != 1:
-            # Only the first ticket was mishandled. Its equal-value neighbour was booked correctly.
+        if n==twin and index>=2 and (book.k['mix']+index)%3 != 1:
+            # Only one of the two tickets was mishandled. Its equal-value twin was booked correctly.
             value = units*rate
             special_delta = [pair('2210','1150',extra),pair('1110','1100',rated(value,current_rate)),
                              pair('4000','1100',extra-rated(extra,current_rate)),pair('4000','1100',rated(value-extra,current_rate)),
@@ -75,7 +88,7 @@ def build(book, kind, difficulty, rng, old_rate, new_rate):
         if n in (0,1):
             # Billing support retains the posting components for these two enterprise tickets.
             actual_ticket = Counter(leg)
-            if n==0:
+            if n==twin:
                 actual_ticket.subtract(special_delta)
             for account,amount in sorted(actual_ticket.items()):
                 if amount:

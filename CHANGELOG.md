@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.2.2 (2026-12-05)
+
+This release closes the gaps found by the AI-assisted targeted check of 0.2.1 in docs/THIRD_CHECK.md. Neither 0.2.0 nor 0.2.1 was ever published, so 0.2.2 is the first public release after 0.1.0 and carries all of their changes. CONTRIBUTING.md would call for a middle-number bump for scoring and data changes. The release owner kept patch numbers because no intermediate version was ever published.
+
+It changes scoring rules, the staged instructions, the set 3 onboarding notes and generated set 4 data. Answers that follow the documented rules score the same, and so do the oracle and the reference baseline. Every case the check reports is a regression test in `tests/test_third_check.py`.
+
+### Blocking findings
+
+1. **Carried reservations in set 3.** A carried item's own records now include every record the public files tie directly to its trace or document as of the close, plus the client's journal ID for any of them. For a reservation that adds the signed-terms reference from the office register. In `field-13-d3/2036-09`, a follow-up on July's reservation `NF39C4629F4A6` that cites its trace and its terms reference `N3CF1967144BD` is now neutral (Q stays 3/3). A current reservation question that adds July's terms reference now scores like one that adds July's reservation: Q 1/3. A current question may still cite its own terms reference. The test sweeps all 40 dev closes with carried items: 60 of 60 follow-ups citing their own terms reference are neutral, and adding an earlier reservation's terms reference to the current question loses full credit in all 40. A neutral follow-up still has to cite only one carried item's records.
+2. **Designated cost swaps in set 4.** A single-record finding may now name its record in `affected`. Then `evidence` may also cite corroboration such as the counterpart invoice of a cost swap, and a wrong `affected` fails. In `book-12-d2/2038-04`, two corrections that each name their own invoice and cite both now score 6/6. Both invoices with no `affected`, or with the wrong one, still score two misses and two false alarms, and so does swapping the two `affected` values while citing only the right invoice. The test sweeps all 54 cost swap corrections in the 27 dev closes that have them.
+   - **The 0.2.1 rule about another item's main record.** That rule was added in 0.2.1 without being requested. The check supports it only as protection against guessing both sides. It now applies only to a finding without `affected`: a finding that cites the main record of another item of the same type and doesn't say which record it is about matches neither. With `affected`, the extra citation is corroboration.
+3. **Twin contract tickets in set 4.** The mishandled ticket of the two equal-value twins was always the first ticket. It had the lower ID, came first in the export and the allocation file, and had the repeated export row. The generator now flips a separate coin for each company-month, seeded from the company's knobs (salted in test rounds) and the month, so the main random stream and every other file are unchanged. In dev the mishandled ticket is the lower ID in 13 of 24 contract findings and the higher ID in 11. The test checks eight simple rules over all 24 (lower or higher ID, first or last in the export, first or last in the allocation file, with or without the repeated row). Each wins between 8 and 16 of the 24; each now wins 13 or 11. It also checks that both positions occur, that the two allocation records differ, and that naming the misbooked ticket earns credit while naming its twin fails. Across 3,000 generated company-months, unsalted and salted, the second ticket was chosen 49% and 48% of the time. The `affected` field stays required for the six contract types.
+
+### Should-fix finding
+
+- **Coverage proof.** Every ID cited for a feed must now be a delivered record for that feed and month. Several genuine records may still be cited. In `book-10-d5/2038-05`, where delivery record `010-05-PKT` says no custody pages arrived, citing the nonexistent statement `010-05-CUST` alone or next to the delivery record now fails G. In `book-9-d4/2038-03`, adding an invented statement ID fails G. Citing the delivery record and the custody statement together, or the statement alone, still earns it.
+
+### Minor findings
+
+- **Empty coverage date.** `covered_through` is compared exactly, so `""` no longer passes for `null`.
+- **Neutral follow-ups are structural.** The onboarding notes, the set 3 spec, TASKS.md and docs/SCORING.md no longer call a follow-up "genuine". They say it is decided on the entity, area, field and cited records, and that `reason` is read only for its question mark. docs/SCORING.md gives the check's example of an unrelated question whose subject appears only in its prose.
+- **README test count.** The quickstart now states the suite's real size, and a test keeps it in step.
+
+### Measured on 0.2.2
+
+- Tests: 106 pass (`python -m unittest discover -s tests -t .`), up from 90.
+- Oracle: 100.00 on every set of the full dev split.
+- Reference baseline: 21.51 (set 1 31.09, set 2 25.00, set 3 20.45, set 4 9.51), unchanged. The baseline reports no contract-type or cost swap findings, cites only current traces in its questions, and its coverage facts cite only the delivered statement row and delivery record.
+- Leak check: passes on the full dev staging (72 tasks), with a separate `agent check`, and on a three-per-set sample with sample seed 1. All 20 staged set 3 onboarding notes carry the new follow-up rule, and all 12 staged set 4 prompts carry the `affected` and coverage rules.
+- Dev data: sets 1 and 2 are byte-identical. In set 3 only `onboarding.md` changed, in all 20 companies. In set 4 only `client_close/enterprise_allocations.csv` and the answer key changed, in the 11 company-months where the coin moved the error to the second ticket (9 companies). `tests/dev_fingerprints.json` is regenerated, and the TASKS.md examples name the new tickets.
+
+### Format changes
+
+- Set 4 findings of other single-record types accept an optional `affected` text field. If present, it must name the finding's record.
+- Set 4 coverage `evidence` must cite only delivered records for that feed and month.
+
 ## 0.2.1 (2026-12-05)
 
 This release closes the gaps found by the AI-assisted second review of 0.2.0 in docs/SECOND_REVIEW.md. It changes scoring rules, the staged instructions and the set 3 onboarding notes. An answer that relied on one of the closed gaps scores lower under 0.2.1. Answers that follow the documented rules score the same, and so do the oracle and the reference baseline. CONTRIBUTING.md would call for 0.3.0 for a scoring change. The release owner chose a patch number because 0.2.0 was not published before this review.

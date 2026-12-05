@@ -79,14 +79,19 @@ def same(f,t,alias,pattern=False,rivals=frozenset()):
         return hit(t["evidence"][0]) and hit(*t["evidence"][1:3])
     if t["type"] in {"stale_cash_advice","opening_deposit","unsupported_allowance","wrong_way_reversal","control_exception"}:
         return all(hit(e) for e in t["evidence"])
-    # One record per finding: citing the affected record of another item of the same type as well (both invoices of
-    # a cost swap) leaves it open which record this finding is about.
+    # One record per finding. A finding that names its record in `affected` may cite any corroboration in `evidence`,
+    # including the counterpart of a cost swap; a wrong `affected` fails. Without `affected`, a finding that also
+    # cites the affected record of another item of the same type (both invoices of a swap) is about neither.
+    if "affected" in f:
+        return bool(affected(f)) and f["affected"] in closure([t["evidence"][0]],alias)
     return hit(t["evidence"][0]) and not cited&rivals
 
 def coverage_right(stated,truth,alias):
-    """Exactly the required feeds, each stated once with its required and actual coverage and the record that shows it.
+    """Exactly the required feeds, each stated once with its required and actual coverage and the records that show it.
 
-    `covered_through` must be present even when no statement was delivered (then it is null).
+    `covered_through` must be present and equal the delivered coverage date, or JSON null when no statement was
+    delivered. Every ID cited for a feed must be a delivered record for that feed and period; several genuine
+    records may be cited.
     """
     by={}
     for x in stated:
@@ -98,10 +103,15 @@ def coverage_right(stated,truth,alias):
     for t in truth:
         x=by.get(t["account"])
         if (x is None or "covered_through" not in x or x.get("required_through")!=t["required_through"]
-                or (x["covered_through"] or None)!=t["covered_through"]
-                or not refs(x)&closure(t["evidence"],alias)):
+                or x["covered_through"]!=t["covered_through"] or not proof(x,closure(t["evidence"],alias))):
             return False
     return True
+
+def proof(x,supported):
+    """A coverage fact's evidence: a nonempty list of IDs, each a delivered record for that feed and period."""
+    values=x.get("evidence")
+    return (isinstance(values,list) and bool(values) and all(isinstance(v,str) for v in values)
+            and set(values)<=supported)
 
 def pending_right(stated,truth,alias):
     """The stated pending items are exactly the open client decisions and investigations, each with its status."""

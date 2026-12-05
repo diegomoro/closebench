@@ -17,12 +17,12 @@ An agent batch stages one month per company by default (72 tasks on the full dev
 
 ## Results
 
-The six practice-round rows were scored under CloseBench 0.1.0 and keep their original scores. Version 0.2.0 changed the scoring rules and the staged instructions (CHANGELOG.md), so those rows are not comparable with runs under 0.2.0 or later and have not been rescored. Version 0.2.1 tightened the scoring again.
+The six practice-round rows were scored under CloseBench 0.1.0 and keep their original scores. Version 0.2.0 changed the scoring rules and the staged instructions (CHANGELOG.md), so those rows are not comparable with runs under 0.2.0 or later and have not been rescored. Versions 0.2.1 and 0.2.2 tightened the scoring again.
 
 | Entry | Track | Headline | Set 1 | Set 2 | Set 3 | Set 4 | Split | Nonce | Tasks | Date | Version | Harness | Notes |
 |---|---|---:|---:|---:|---:|---:|---|---|---:|---|---|---|---|
-| Answer-key oracle (upper bound) | engine | 100.00 | 100.00 | 100.00 | 100.00 | 100.00 | dev (not official) | none | 216 | 2026-12-05 | 0.2.1 | `python -m closebench bench` | Reads the answer key. Shows the scorer and data agree. |
-| Reference baseline | engine | 21.51 | 31.09 | 25.00 | 20.45 | 9.51 | dev (not official) | none | 216 | 2026-12-05 | 0.2.1 | `python -m closebench bench`, closebench/baselines/baseline.py | One naive engine per set. Precision 100% on every set. |
+| Answer-key oracle (upper bound) | engine | 100.00 | 100.00 | 100.00 | 100.00 | 100.00 | dev (not official) | none | 216 | 2026-12-05 | 0.2.2 | `python -m closebench bench` | Reads the answer key. Shows the scorer and data agree. |
+| Reference baseline | engine | 21.51 | 31.09 | 25.00 | 20.45 | 9.51 | dev (not official) | none | 216 | 2026-12-05 | 0.2.2 | `python -m closebench bench`, closebench/baselines/baseline.py | One naive engine per set. Precision 100% on every set. |
 | gpt-6.2-astra | agent | 96.95 | 100.00 | 100.00 | 100.00 | 87.81 | test recipe, private nonce (practice r1, not official) | revealed below | 8 | 2026-12-04 | 0.1.0 (scored under rubric 0.1.0) | Codex CLI 0.174.0 `exec` | Effort high, 50-minute limit per desk, 0 missing outputs. Unsandboxed (see r1 notes) |
 | gpt-6.2-sol | agent | 95.08 | 100.00 | 100.00 | 100.00 | 80.31 | test recipe, private nonce (practice r1, not official) | revealed below | 8 | 2026-12-04 | 0.1.0 (scored under rubric 0.1.0) | Codex CLI 0.174.0 `exec` | Effort high, 50-minute limit per desk, 0 missing outputs. Unsandboxed (see r1 notes) |
 | claude-opus-5-5 | agent | 93.76 | 100.00 | 100.00 | 89.71 | 85.33 | test recipe, private nonce (practice r1, not official) | revealed below | 8 | 2026-12-04 | 0.1.0 (scored under rubric 0.1.0) | Claude Code 2.1.337 `-p --restricted` | Effort high, 50-minute limit per desk, 0 missing outputs |
@@ -32,7 +32,7 @@ The six practice-round rows were scored under CloseBench 0.1.0 and keep their or
 
 ### Practice round r1 (December 4, 2026)
 
-The maintainer staged one batch and ran every model on fresh copies of the same 8 tasks, two per set. These rows are practice: the maintainer chose the nonce and ran the desks, and 8 tasks is a small sample. They are not comparable with the engine rows above, which ran all 216 dev months under 0.2.1. All six rows agree with their saved score summaries, each has eight saved outputs, and the revealed nonce matches the commitment.
+The maintainer staged one batch and ran every model on fresh copies of the same 8 tasks, two per set. These rows are practice: the maintainer chose the nonce and ran the desks, and 8 tasks is a small sample. They are not comparable with the engine rows above, which ran all 216 dev months under 0.2.2. All six rows agree with their saved score summaries, each has eight saved outputs, and the revealed nonce matches the commitment.
 
 - **Staging:** `agent stage --split test --nonce <below> --tasks-per-set 2 --sample-seed 1`. Commitment `6f0ca97778af0b5d7450c71ac752bc11bed9569435acd0d3c15189b0cb3513e0`, nonce `dab8cfaab33873aa9febad05ee13ab24`, revealed after every output was frozen.
 - **Desks:** one fresh session per task, working directory = the task folder, prompt exactly "Read PROMPT.md in your working directory and follow it.", task folders on a path with no instruction files above them. Claude Code ran with `--restricted --tools "Bash,Read,Write,Edit,Glob,Grep" --strict-mcp-config` and claude.ai connectors off, so it saw no CLAUDE.md, skills or MCP servers. Codex CLI ran with `--ignore-user-config`, web search, apps, plugins, memories and browser off. Its Windows sandbox blocked every command, so it ran unsandboxed, and it still loaded the owner's general AGENTS.md (working style, no accounting content).
@@ -41,7 +41,7 @@ The maintainer staged one batch and ran every model on fresh copies of the same 
 
 Tasks are scored company-months. The full dev split has 72 companies and 216 scored company-months. The engine track scores all 216; an agent batch scores one month per company unless every desk is sandboxed on its own.
 
-The baseline's components on dev under 0.2.1, for reference:
+The baseline's components on dev under 0.2.2, for reference:
 
 | Set | Score | Detection F1 | Board recall | Exact balances | Questions | Trust grade | Recall |
 |---|---:|---:|---:|---:|---:|---:|---:|

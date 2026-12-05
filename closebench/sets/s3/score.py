@@ -1,5 +1,6 @@
 """Score a close against private differences and unresolved evidence."""
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from .layout import BOARD, MONTHS, QUESTION_FIELDS, csvin, read
@@ -73,29 +74,61 @@ def closure(ids,alias):
         result|=alias.get(x,{x})
     return result
 
-def carried_items(month):
+ID=re.compile(r"N[0-9A-F]{12}")
+
+def record_links(month):
+    """Records the public files up to this close tie directly to each ID, as {id: set of ids}.
+
+    An office register entry names the records it refers to (a reservation's signed-terms reference, a credit's
+    invoice). A bank line names its related document. The client's journal ID stands for the record it posts.
+    """
+    out={}
+    def tie(a,b):
+        if a and b and a!=b:
+            out.setdefault(a,set()).add(b)
+            out.setdefault(b,set()).add(a)
+    journals=[]
+    for m in MONTHS[:MONTHS.index(month.name)+1]:
+        ex=month.parent/m/"exports"
+        if (ex/"office_archive.json").exists():
+            for d in read(ex/"office_archive.json")["register"]:
+                for k,v in d.items():
+                    if k!="ref" and isinstance(v,str) and ID.fullmatch(v):
+                        tie(d["ref"],v)
+        if (ex/"wire_history.csv").exists():
+            for r in csvin(ex/"wire_history.csv"):
+                tie(r["trace"],r["related"])
+        journal=month.parent/m/"client_close"/"journal.csv"
+        if journal.exists():
+            journals+=[(r["journal_id"],r["source"]) for r in csvin(journal)]
+    for jid,source in journals:
+        tie(jid,source)
+    return out
+
+def own_records(ids,ties):
+    """An item's own records: its IDs, the records tied directly to them, and the journal IDs of all of those."""
+    first=set(ids)
+    for x in ids:
+        first|=ties.get(x,set())
+    result=set(first)
+    for x in first:
+        result|=ties.get(x,set())
+    return result
+
+def carried_items(month,ties=None):
     """Items asked at earlier closes and still with the client, one record each.
 
     Each record keeps the item's entity, area and field and the IDs that identify it: the bank trace, any related
-    document, and the client's journal ID for either in this or an earlier month's journal.
+    document, the records the files tie to them as of this close (a reservation's signed-terms reference) and the
+    client's journal ID for any of these in this or an earlier month's journal.
     """
     path=month/"exports"/"open_items.csv"
     if not path.exists():
         return []
-    items=[]
-    for r in csvin(path):
-        own={x for x in (r["trace"],r["document"]) if x}
-        items.append(dict(entity=r["entity"],area=r["area"],field=r["field"],ids=set(own)))
-    sources={}
-    for m in MONTHS[:MONTHS.index(month.name)+1]:
-        journal=month.parent/m/"client_close"/"journal.csv"
-        if journal.exists():
-            for r in csvin(journal):
-                sources.setdefault(r["source"],set()).add(r["journal_id"])
-    for c in items:
-        for x in list(c["ids"]):
-            c["ids"]|=sources.get(x,set())
-    return items
+    if ties is None:
+        ties=record_links(month)
+    return [dict(entity=r["entity"],area=r["area"],field=r["field"],
+                 ids=own_records({x for x in (r["trace"],r["document"]) if x},ties)) for r in csvin(path)]
 
 def compatible(f,t,accepted):
     return (isinstance(f,dict) and f.get("type")==t["type"] and f.get("entity")==t["entity"]
@@ -128,7 +161,8 @@ def score(month,pred):
     if not all(isinstance(x,list) for x in (fs,us,pred["rebuilt_trial_balance"])):
         raise ValueError("findings, unverified and rebuilt_trial_balance must be arrays")
     alias=links(month)
-    aliases=[closure(q["evidence"],alias) for q in qs]
+    ties=record_links(month)
+    aliases=[closure(own_records(q["evidence"],ties),alias) for q in qs]
     guessed=set()
     guessing_reports=set()
     for i,f in enumerate(fs):
@@ -146,7 +180,7 @@ def score(month,pred):
     owners=set(matches.values())
     wrong=[f for i,f in enumerate(fs) if i not in owners]
     # Structured question: entity, area and field name the missing decision; the cited records tie it to the item.
-    carried=carried_items(month)
+    carried=carried_items(month,ties)
     open_edges=[]
     for u in us:
         cited=refs(u)
@@ -156,8 +190,9 @@ def score(month,pred):
             and not any(cited&aliases[k] for k in range(len(qs)) if k!=j)
             and not any(cited&c["ids"] for c in carried)])
     answered=match_reports(open_edges)
-    # A genuine follow-up to one item already with the client (exports/open_items.csv) neither earns nor costs:
-    # it names that item's entity, area and field, is phrased as a question and cites only that item's records.
+    # A follow-up to exactly one item already with the client (exports/open_items.csv) neither earns nor costs: it
+    # names that item's entity, area and field, is phrased as a question and cites only that item's own records,
+    # whatever kind of record (trace, document, signed-terms reference, journal ID). The prose is not read.
     answered_rows=set(answered.values())
     follow_edges=[[k for k,c in enumerate(carried) if i not in answered_rows and asks(u) and refs(u)
                    and refs(u)<=c["ids"] and all(u.get(x)==c[x] for x in ("entity","area","field"))]
