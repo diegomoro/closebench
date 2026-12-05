@@ -73,5 +73,5 @@ Corrections use the full account set, correcting debit total, and direction on t
 | `stablecoin_fill_wrong` | Remove an exchange fee from the token carrying amount and expense it. |
 | `duplicate_bill`, `payout_as_revenue`, `cutoff_late` | Original types for a repeated hosting invoice, a processor settlement credited to sales, and shipment revenue deferred past transfer of title. |
 
-Matching uses the shared rules: one-cent tolerance, complete account set, direction, type and at least one shared evidence ID. The type `cutoff_late` shares a family with `cutoff_early`, as in set 1. In this set a correcting debit total of $10,000 or more is a board-level error. Decoys, such as a repeated export row or a below-threshold tool purchase, are correct and count as false alarms if reported.
+Matching uses the shared rules: one-cent tolerance, complete account set, direction, type and at least one shared evidence ID. The type `cutoff_late` shares a family with `cutoff_early`, as in set 1. Every difference is reportable, whatever its size. In this set a correcting debit total of $10,000 or more is a board-level error. Decoys, such as a repeated export row or a below-threshold tool purchase, are correct and count as false alarms if reported.
 

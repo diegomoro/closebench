@@ -48,7 +48,8 @@ def export_month(ex, profile, month, count, rng, uid, state):
         gross=rng.randrange(120,2100)*100
         if i==1 and rng.random()<0.25:
             gross=rng.randrange(11000,18000)*100
-        invoice=doc("training invoice",2,gross,customer=name,due=(month+timedelta(days=9)).isoformat())
+        # Training invoices are issued only after the course is delivered. Delivered is that calendar day.
+        invoice=doc("training invoice",2,gross,customer=name,due=(month+timedelta(days=9)).isoformat(),delivered=1)
         if i==0:
             cn=rng.randrange(10,100)*100
             doc("service credit",8,cn,invoice=invoice)

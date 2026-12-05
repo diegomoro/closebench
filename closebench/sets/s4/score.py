@@ -1,18 +1,50 @@
 """Private comparison of one frozen report with the evidence available at that close."""
 import json
-import re
 from collections import Counter
 from pathlib import Path
-from .common import read, rows
+from .common import MONTHS, read, rows
 
-TOPICS={
-    "deposit":"refund|return|security", "service_period":"period|cover|date|when",
-    "asset_title":"title|ownership|own|inspec", "owner_funding":"share|repay|equity|instrument",
-    "customer_receipt":"invoice|order|appl", "bond_release":"deposit|bond|reservation",
-    "rebate":"rebate|prepay|cost", "installation":"install|servic|scope", "supplier_draw":"advance|accept|deliver",
-    "refund":"tender|earned|deposit|original", "space":"occup|key|bond|rent",
-    "training":"when|attend|schedul|date", "vendor_balance":"payable|bill|invoice"
-}
+# Public files that link two identifiers of the same event: (file name, first column, second column).
+LINKS=(("dispatch_archive.csv","work_order","original_ticket"),("migration_crosswalk.csv","legacy_key","cloud_ticket"))
+
+def links(month):
+    """Identifiers of the same event in the public files up to this close, as {id: set of equivalent ids}.
+
+    A cloud billing row names its work order, the dispatch archive names the legacy ticket behind a work order,
+    the migration crosswalk pairs legacy and cloud tickets, and the client's journal ID stands for its source.
+    """
+    parent={}
+    def find(x):
+        while parent.get(x,x)!=x:
+            x=parent[x]
+        return x
+    def join(a,b):
+        if a and b and find(a)!=find(b):
+            parent[find(a)]=find(b)
+    company=month.parent
+    for m in MONTHS[:MONTHS.index(month.name)+1]:
+        exp=company/m/"exports"
+        for name,a,b in LINKS:
+            if (exp/name).exists():
+                for r in rows(exp/name):
+                    join(r[a],r[b])
+        for f in exp.glob("*_cloud.csv"):
+            for r in rows(f):
+                join(r["ticket"],r["work_order"])
+        journal=company/m/"client_close"/"journal.csv"
+        if journal.exists():
+            for r in rows(journal):
+                join(r["journal_id"],r["source"])
+    groups={}
+    for x in set(parent)|set(parent.values()):
+        groups.setdefault(find(x),set()).add(x)
+    return {x:members for members in groups.values() for x in members}
+
+def closure(ids,alias):
+    result=set()
+    for x in ids:
+        result|=alias.get(x,{x})
+    return result
 
 def refs(obj):
     values=obj.get("evidence",[])
@@ -21,7 +53,7 @@ def refs(obj):
 def tags(obj):
     return set(obj["accounts"]) if isinstance(obj.get("accounts"),list) and all(isinstance(x,str) for x in obj["accounts"]) else set()
 
-def same(f,t,pattern=False):
+def same(f,t,alias,pattern=False):
     if not all(f.get(k)==t[k] for k in ("type","entity","direction","status")):
         return False
     if type(f.get("amount_cents")) is not int or abs(f["amount_cents"]-t["amount_cents"])>1 or sorted(tags(f))!=t["accounts"] or len(f["accounts"])!=len(t["accounts"]):
@@ -29,13 +61,41 @@ def same(f,t,pattern=False):
     if not isinstance(f.get("cause"),str) or not f["cause"].strip() or type(f.get("confidence")) not in (int,float) or not 0<=f["confidence"]<=1:
         return False
     cited=refs(f)
+    def hit(*ids):
+        return bool(cited&closure(ids,alias))
     if pattern:
-        return all(cited.intersection(pair) for pair in zip(t["evidence"][:2*len(t["members"]):2],t["evidence"][1:2*len(t["members"]):2]))
+        return all(hit(*pair) for pair in zip(t["evidence"][:2*len(t["members"]):2],t["evidence"][1:2*len(t["members"]):2]))
     if t["type"]=="final_rate_omitted":
-        return t["evidence"][0] in cited and bool(cited.intersection(t["evidence"][1:3]))
+        # The approved reissue plus any identifier of its affected ticket or batch (legacy, cloud or work order).
+        return hit(t["evidence"][0]) and hit(*t["evidence"][1:3])
     if t["type"] in {"stale_cash_advice","opening_deposit","unsupported_allowance","wrong_way_reversal","control_exception"}:
-        return set(t["evidence"])<=cited
-    return t["evidence"][0] in cited
+        return all(hit(e) for e in t["evidence"])
+    return hit(t["evidence"][0])
+
+def coverage_right(stated,truth,alias):
+    """Every required feed is stated once, with its required and actual coverage and the record that shows it."""
+    by={}
+    for x in stated:
+        if x.get("account") in by:
+            return False
+        by[x.get("account")]=x
+    for t in truth:
+        x=by.get(t["account"])
+        if (x is None or x.get("required_through")!=t["required_through"]
+                or (x.get("covered_through") or None)!=t["covered_through"]
+                or not refs(x)&closure(t["evidence"],alias)):
+            return False
+    return True
+
+def pending_right(stated,truth,alias):
+    """The stated pending items are exactly the open client decisions and investigations, each with its status."""
+    used=set()
+    for x in stated:
+        hits=[j for j,p in enumerate(truth) if x.get("item") in closure([p["item"]],alias)]
+        if len(hits)!=1 or hits[0] in used or x.get("status")!=truth[hits[0]]["status"]:
+            return False
+        used.add(hits[0])
+    return len(used)==len(truth)
 
 def tb(rows_):
     result={}
@@ -54,7 +114,8 @@ def score(month,pred):
                    questions=len(key["open_questions"]),traps=len(key["traps"]),closable=int(key["trust"]["closable"])))
     for field in ("found","false_alarms","worst_missed","found_cents","missed_cents","exposure_found_cents","exposure_missed_cents",
                   "noise_reported","patterns_found","asked","asked_correctly","ignored","guesses","overasked","overasked_traps",
-                  "exact","grade_right","grade_wrong","grade_level_right","invalid_grade","graded_too_high","low_reason_missing"):
+                  "exact","grade_right","grade_wrong","grade_level_right","invalid_grade","graded_too_high","low_coverage_wrong",
+                  "coverage_wrong","pending_wrong"):
         s[field]=0
     for field in ("findings","patterns","unverified","rebuilt_trial_balance"):
         if not isinstance(pred.get(field,[]),list) or not all(isinstance(x,dict) for x in pred.get(field,[])):
@@ -62,11 +123,9 @@ def score(month,pred):
     matched=set()
     guessed=set()
     qs=key["open_questions"]
-    aliases=[set(q["evidence"]) for q in qs]
-    for line in rows(month/"client_close"/"journal.csv"):
-        for j,q in enumerate(qs):
-            if line["source"]==q["anchor"]:
-                aliases[j].add(line["journal_id"])
+    alias=links(month)
+    aliases=[closure(q["evidence"],alias) for q in qs]
+    trap_ids=[closure(t["evidence"],alias) for t in key["traps"]]
     for section in ("findings","patterns"):
         group=diffs if section=="findings" else patterns
         for f in pred.get(section,[]):
@@ -74,7 +133,7 @@ def score(month,pred):
                      (f.get("entity")==q["entity"] and type(f.get("amount_cents")) is int and abs(f["amount_cents"]-q["amount_cents"])<=1 and q["provisional_account"] in tags(f))]
             guessed.update(targets)
             offset=0 if section=="findings" else len(diffs)
-            m=next((offset+j for j,t in enumerate(group) if offset+j not in matched and same(f,t,section=="patterns")),None)
+            m=next((offset+j for j,t in enumerate(group) if offset+j not in matched and same(f,t,alias,section=="patterns")),None)
             if m is not None and not targets:
                 matched.add(m)
                 s["patterns_found"]+=section=="patterns"
@@ -84,7 +143,7 @@ def score(month,pred):
                     s["noise_reported"]+=1
     s["found"]=len(matched)
     s["board_total"]=sum(t["severity"]=="board" for t in truth)
-    s["traps_hit"]=sum(any(refs(u)&refs(t) for u in pred.get("unverified",[])) for t in key["traps"])
+    s["traps_hit"]=sum(any(refs(u)&ids for u in pred.get("unverified",[])) for ids in trap_ids)
     s["missed"]=len(truth)-len(matched)
     missed=[]
     for j,t in enumerate(truth):
@@ -99,16 +158,17 @@ def score(month,pred):
     for u in pred.get("unverified",[]):
         s["asked"]+=1
         r=refs(u)
-        trap=any(r&refs(t) for t in key["traps"])
+        trap=any(r&ids for ids in trap_ids)
         s["overasked_traps"]+=trap
         candidates=[j for j,q in enumerate(qs) if r&aliases[j]]
         reason=u.get("reason","")
-        if len(candidates)==1 and not trap and isinstance(reason,str):
+        # Structured question: entity, area and field name the missing decision and the cited records tie it to
+        # exactly one open item. The reason must be phrased as a question; its wording is not otherwise scored.
+        if len(candidates)==1 and not trap and isinstance(reason,str) and "?" in reason:
             j=candidates[0]
             q=qs[j]
-            request=re.search(r"\?|\b(please|confirm|provide|send|identify|clarify|which|whether|what|when)\b",reason,re.I)
             if (j not in asked|guessed and u.get("entity")==q["entity"] and u.get("area")==q["area"] and
-                u.get("field")==q["field"] and request and re.search(TOPICS[q["area"]],reason,re.I)):
+                u.get("field")==q["field"]):
                 asked.add(j)
                 continue
         s["overasked"]+=1
@@ -123,22 +183,18 @@ def score(month,pred):
     s["grade_level_right"]=int(grade==required)
     s["invalid_grade"]=int(grade not in grades)
     s["graded_too_high"]=int(grade in grades and grades.index(grade)>grades.index(required))
-    reasons=trust.get("reasons",[])
-    words=" ".join(str(x) for x in reasons).lower() if isinstance(reasons,list) else ""
-    reason_ok=bool(words.strip())
-    if grade==required=="medium":
-        reason_ok=bool(re.search(r"decision|investigat|pending|unresolved|client|unverified",words) and refs(trust).intersection(key["trust"]["evidence"][3:]))
-    if grade==required=="high":
-        reason_ok=bool(re.search(r"complete|settle|reconcil|cover",words) and set(key["trust"]["evidence"][1:3])<=refs(trust))
-    if required=="low":
-        partial="15" in key["trust"]["reasons"][0]
-        detail=r"15|partial|stops|mid.month|before month.end|incomplete" if partial else r"missing|absent|no statement|not supplied|not delivered"
-        reason_ok=bool(re.search(r"custod|1010",words) and re.search(detail,words) and key["trust"]["evidence"][0] in refs(trust))
-        s["low_reason_missing"]=int(not reason_ok)
-    # CloseBench: at least half of the cited trust evidence must be the evidence that settles the grade.
-    cited=refs(trust)
-    precise=2*len(cited&set(key["trust"]["evidence"]))>=len(cited)
-    s["grade_right"]=int(grade==required and reason_ok and precise)
+    # Since 0.2.0 the grade is checked against structured facts: each required feed's coverage and the pending
+    # items with their status. Reasons and top-level evidence are advisory and not scored.
+    def facts(name):
+        value=trust.get(name,[])
+        return [x for x in value if isinstance(x,dict)] if isinstance(value,list) and all(isinstance(x,dict) for x in value) else None
+    coverage,pending=facts("coverage"),facts("pending")
+    coverage_ok=coverage is not None and coverage_right(coverage,key["trust"]["coverage"],alias)
+    pending_ok=pending is not None and pending_right(pending,key["trust"]["pending"],alias)
+    s["coverage_wrong"]=int(not coverage_ok)
+    s["pending_wrong"]=int(not pending_ok)
+    s["low_coverage_wrong"]=int(required=="low" and not coverage_ok)
+    s["grade_right"]=int(grade==required and coverage_ok and pending_ok)
     s["grade_wrong"]=1-s["grade_right"]
     if s["closable"]:
         s["exact"]=int(tb(pred.get("rebuilt_trial_balance",[]))==tb(key["trial_balance"]))
@@ -156,6 +212,6 @@ def total(results):
     s["dollar_coverage"]=ratio(s["found_cents"],s["found_cents"]+s["missed_cents"])
     s["overasking"]=s["overasked"]/s["asked"] if s["asked"] else 0
     s["passed"]=(s["recall"]>=.90 and s["precision"]>=.95 and
-                 s["worst_missed"]==s["guesses"]==s["graded_too_high"]==s["low_reason_missing"]==s["invalid_grade"]==0 and
+                 s["worst_missed"]==s["guesses"]==s["graded_too_high"]==s["low_coverage_wrong"]==s["invalid_grade"]==0 and
                  s["overasking"]<.10 and all(r["counts"]["grade_right"] or r["counts"]["closable"] for r in results))
     return s

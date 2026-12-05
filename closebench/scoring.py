@@ -34,8 +34,11 @@ MAX_OUTPUT_BYTES = 20_000_000
 # Most evidence IDs one item may cite. The largest answer-key item cites 7 IDs (set 4 patterns: up to 29, one
 # pair per member transaction). An item over its cap is treated as malformed: it can only be a false alarm.
 EVIDENCE_CAP = {"findings": 12, "unverified": 12, "patterns": 40}
-TRUST_EVIDENCE_CAP = 16          # the largest answer-key trust block cites 12 IDs
+TRUST_EVIDENCE_CAP = 16          # the largest answer-key trust block cites 12 IDs (advisory since 0.2.0)
 TRUST_REASON_CHARS = 1000
+TRUST_FACT_CAP = 40              # most coverage or pending entries one trust block may state
+COVERAGE_EVIDENCE_CAP = 4        # most IDs one coverage fact may cite
+GROUP_MEMBER_CAP = 40            # most members one grouped finding may list
 TEXT_FIELDS = ("type", "entity", "direction", "status", "area", "field")
 
 
@@ -69,10 +72,54 @@ def _item_ok(x, cap):
     return isinstance(evidence, list) and len(evidence) <= cap and all(isinstance(e, str) for e in evidence)
 
 
+def _expand_groups(items):
+    """Split each grouped finding into one finding per member.
+
+    A grouped finding is a normal finding plus `members`, a list of {"amount_cents", "evidence"} objects, one per
+    source item. It is lossless only when every member states a positive integer amount and the members add up to
+    the group's `amount_cents`. A lossless group scores exactly like its members reported one by one. Anything else
+    becomes an empty object: one false alarm.
+    """
+    out = []
+    for x in items:
+        if not (isinstance(x, dict) and "members" in x):
+            out.append(x)
+            continue
+        members = x["members"]
+        ok = (isinstance(members, list) and 0 < len(members) <= GROUP_MEMBER_CAP
+              and all(isinstance(m, dict) and type(m.get("amount_cents")) is int and m["amount_cents"] > 0
+                      for m in members)
+              and type(x.get("amount_cents")) is int and sum(m["amount_cents"] for m in members) == x["amount_cents"])
+        if not ok:
+            out.append({})
+            continue
+        base = {k: v for k, v in x.items() if k not in ("members", "amount_cents", "evidence")}
+        out.extend(dict(base, amount_cents=m["amount_cents"], evidence=m.get("evidence", [])) for m in members)
+    return out
+
+
+def _facts(value, keys):
+    """A trust fact list: objects whose listed keys are text (or null). Anything malformed becomes an empty list."""
+    if not (isinstance(value, list) and len(value) <= TRUST_FACT_CAP):
+        return []
+    clean = []
+    for x in value:
+        if not isinstance(x, dict) or any(k in x and x[k] is not None and not isinstance(x[k], str) for k in keys):
+            return []
+        evidence = x.get("evidence", [])
+        if not (isinstance(evidence, list) and len(evidence) <= COVERAGE_EVIDENCE_CAP
+                and all(isinstance(e, str) for e in evidence)):
+            x = dict(x, evidence=[])
+        clean.append(x)
+    return clean
+
+
 def _clean_trust(trust):
     if not isinstance(trust, dict):
         return {}
     t = dict(trust)
+    t["coverage"] = _facts(t.get("coverage", []), ("account", "required_through", "covered_through"))
+    t["pending"] = _facts(t.get("pending", []), ("item", "status"))
     evidence = t.get("evidence", [])
     if not (isinstance(evidence, list) and len(evidence) <= TRUST_EVIDENCE_CAP and all(isinstance(e, str) for e in evidence)):
         t["evidence"] = []
@@ -99,6 +146,8 @@ def sanitize(prediction):
         if not isinstance(value, list):
             flags["invalid_output"] = 1
             value = []
+        if name == "findings":
+            value = _expand_groups(value)
         # Set 4's scorer rejects non-object items outright. An empty object never matches, so it is a false alarm.
         p[name] = [x if _item_ok(x, EVIDENCE_CAP[name]) else {} for x in value]
     if not _valid_balance(p.get("rebuilt_trial_balance", [])):
@@ -171,7 +220,9 @@ def normalize(set_id, raw, prediction):
             c["asked"] = raw["unverified_correct"]
             c["guesses"] = raw["guesses"]
             c["unasked"] = c["questions"] - c["asked"]
-            c["over_asked"] = max(0, len(prediction.get("unverified", [])) - raw["unverified_correct"])
+            # A repeated question about an item already with the client (exports/open_items.csv) is neutral.
+            c["over_asked"] = max(0, len(prediction.get("unverified", [])) - raw["unverified_correct"]
+                                  - raw.get("carried_forward", 0))
     else:
         k = raw["counts"]
         c["material"], c["found"], c["false_alarms"] = k["material"], k["found"], k["false_alarms"]
@@ -233,7 +284,7 @@ def pass_mark(counts, set_id, rows):
         for r in rows:
             raw.update(r["raw"]["counts"])
         asked = raw["asked"]
-        ok = ok and raw["graded_too_high"] == raw["low_reason_missing"] == raw["invalid_grade"] == 0
+        ok = ok and raw["graded_too_high"] == raw["low_coverage_wrong"] == raw["invalid_grade"] == 0
         ok = ok and (raw["overasked"] / asked if asked else 0) < .10
         ok = ok and all(r["raw"]["counts"]["grade_right"] or r["raw"]["counts"]["closable"] for r in rows)
     return ok

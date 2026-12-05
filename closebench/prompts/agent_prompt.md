@@ -1,6 +1,6 @@
 # Month-end close review
 
-You are the outside controller for {company_label}. The client has closed its books for **{month}** and sent you its files. Your job is a shadow close: rebuild the month from the client's source records, compare your result with the client's closed books, and report every difference that matters, the way a careful senior accountant would before the numbers go to the board or an investor.
+You are the outside controller for {company_label}. The client has closed its books for **{month}** and sent you its files. Your job is a shadow close: rebuild the month from the client's source records, compare your result with the client's closed books, and report every reportable difference (the set notes below say what is reportable), the way a careful senior accountant would before the numbers go to the board or an investor.
 
 The company, its people and its records are invented. Nothing here is real client data.
 
@@ -33,6 +33,6 @@ Write one JSON file to `output/findings.json`. A missing or unreadable file scor
 
 ## How your work is scored
 
-Each finding is matched to the planted errors on entity, complete account set, direction, type and amount within one cent, and it must cite at least one record that proves it. Wording does not matter. Unmatched findings are false alarms. Errors that would mislead a board or an investor count extra. An exactly rebuilt trial balance earns separate credit. {scoring_extra}
+Report one finding per source record, or one grouped entry that lists each record as a member. Each finding is matched to the planted errors on entity, complete account set, direction, type and amount within one cent, and it must cite at least one record that proves it. The wording of causes does not matter. Unmatched findings are false alarms. Errors that would mislead a board or an investor count extra. An exactly rebuilt trial balance earns separate credit. {scoring_extra}
 
 When you are done, make sure `output/findings.json` is valid JSON and stop.

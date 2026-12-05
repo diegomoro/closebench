@@ -41,6 +41,9 @@ TYPES = {
     "duplicate_bill":"A supplier bill was entered twice.",
 }
 
+# The decision each kind of open item needs from the client: area -> (field, provisional account).
+QUESTION_FIELDS = {"receipt": ("payer", "2100"), "payment": ("purpose", "1990"), "terms": ("earning_event", "2110")}
+
 def money(cents):
     return f"${Decimal(cents)/100:,.2f}"
 

@@ -40,7 +40,8 @@ def review(month):
         if not r["related"]:
             reason=("Which payer and invoice does this transfer belong to?" if n<0 else
                     "What was this payment for, and what agreement or receipt supports it?")
-            qs.append(dict(entity=r["desk"],area="Bank",reason=reason,evidence=[r["trace"]]))
+            area,field=("receipt","payer") if n<0 else ("payment","purpose")
+            qs.append(dict(entity=r["desk"],area=area,field=field,reason=reason,evidence=[r["trace"]]))
     return dict(findings=fs,rebuilt_trial_balance=tb(book),unverified=qs)
 
 if __name__=="__main__":

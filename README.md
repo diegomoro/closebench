@@ -1,6 +1,6 @@
 # CloseBench
 
-CloseBench is an open benchmark for one accounting job, the month-end close. An agent gets a client's raw exports and the client's own closed books, which contain planted errors. It has to find the errors, ask the client about the things only the client knows, rebuild the trial balance and say how much it trusts the month. Every answer is scored exactly against a generated answer key, with no human or model judge. On the public dev split the naive baseline scores **22.62** and the oracle scores **100**, so there is a lot of room in between.
+CloseBench is an open benchmark for one accounting job, the month-end close. An agent gets a client's raw exports and the client's own closed books, which contain planted errors. It has to find the errors, ask the client about the things only the client knows, rebuild the trial balance and say how much it trusts the month. Every answer is scored exactly against a generated answer key, with no human or model judge. On the public dev split the naive baseline scores **21.51** and the oracle scores **100**, so there is a lot of room in between.
 
 All companies, people and numbers in CloseBench are invented.
 
@@ -22,7 +22,7 @@ For each company-month the agent:
 - finds the planted errors and describes the correcting journal entry for each one
 - asks the client about items only the client can explain, instead of guessing (sets 3 and 4)
 - rebuilds the trial balance as it should stand after the fixes
-- grades its trust in the month as high, medium or low, with a reason (set 4)
+- grades its trust in the month as high, medium or low, stating which bank feeds cover the month and which items are still pending (set 4)
 
 The output is one `findings.json` per month. The format is in closebench/specs/output.md.
 
@@ -68,7 +68,7 @@ python -m closebench agent score --tasks ../cb-runs/demo/tasks --keys ../cb-runs
 # See a sample agent prompt
 python -m closebench agent prompt --set 1
 
-# Run the tests (41 tests, about 2.5 minutes)
+# Run the tests (75 tests, about 3 minutes)
 python -m unittest discover -s tests -t .
 ```
 
@@ -83,23 +83,25 @@ D  detection     = 2*found / (2*found + missed + false_alarms)
 B  board-level   = board-level errors found / board-level errors planted
 E  exact close   = months with an exactly rebuilt trial balance / closable months
 Q  questions     = max(0, asked - over_asked - traps_hit - guesses) / questions    sets 3, 4
-G  trust         = months with the right grade and a supported reason / months   set 4
+G  trust         = months with the right grade and correct coverage and pending facts / months   set 4
 
 set score        = 100 * sum(weight * component) / sum(weight), over the set's components
 weights          = D 0.35, B 0.15, E 0.20, Q 0.15, G 0.15
 CloseBench score = mean of the four set scores
 ```
 
-A finding counts only if the entity, the full account set, the direction, the type family and the amount (within one cent) all match, and it cites at least one of the right evidence records (citing more than 12 IDs voids the finding). Reporting a decoy or the same error twice counts as a false alarm. Each well-aimed question earns one; each wasted question, trap question or guess cancels one, so asking about everything earns nothing. A partial run gets no headline score. The full rules are in docs/SCORING.md.
+A finding counts only if the entity, the full account set, the direction, the type family and the amount (within one cent) all match, and it cites at least one of the right evidence records or a record the files link to the same event (citing more than 12 IDs voids the finding). The unit is one finding per source record, such as one invoice, receipt or ticket; a grouped entry that lists each record as a member with its own amount is scored member by member. For a compound correction the match checks the accounts, direction and debit total, not the split across accounts. Reporting a decoy or the same error twice counts as a false alarm.
+
+A client question is scored on its structured fields: the entity, the area and field of the missing decision, and evidence tying it to one open item. Its wording is free but must be a question. Each well-aimed question earns one; each wasted question, trap question or guess cancels one. Asking about every candidate in set 4 therefore nets zero over the full dev split, though a single month can still keep partial credit (3 of 7 in one April month). A run that leaves out a set gets no headline; a sample that covers all four sets gets one, but it is noisy. The full rules are in docs/SCORING.md.
 
 ## Results
 
-Dev split, 72 companies and 216 scored company-months.
+Dev split, 72 companies and 216 scored company-months, CloseBench 0.2.0.
 
 | Run | Headline | Set 1 | Set 2 | Set 3 | Set 4 |
 | --- | --- | --- | --- | --- | --- |
 | Oracle (answer key) | 100.00 | 100.00 | 100.00 | 100.00 | 100.00 |
-| Baseline | 22.04 | 31.09 | 25.00 | 20.45 | 11.60 |
+| Baseline | 21.51 | 31.09 | 25.00 | 20.45 | 9.51 |
 | Empty submission | 0 | | | | |
 
 Baseline components per set:
@@ -109,7 +111,7 @@ Baseline components per set:
 | 1 | 34.0% | 56.8% (25/44) | 6.7% (4/60) | n/a | n/a | 20.5% (91/444) | 100% |
 | 2 | 50.0% | 0.0% (0/60) | 0.0% | n/a | n/a | 33.3% (153/459) | 100% |
 | 3 | 21.1% | 0.0% (0/57) | 0.0% | 66.7% (120/180) | n/a | 11.8% (46/390) | 100% |
-| 4 | 26.0% | 0.0% (0/84) | 0.0% (0/30) | 0.0% (0/144) | 16.7% (6/36) | 14.9% (36/241) | 100% |
+| 4 | 26.0% | 0.0% (0/84) | 0.0% (0/30) | 0.0% (0/144) | 2.8% (1/36) | 14.9% (36/241) | 100% |
 
 The baseline is one naive engine per set. It only reports what it is sure of, so precision is perfect and recall is low. LEADERBOARD.md lists submitted runs.
 
@@ -133,12 +135,12 @@ CloseBench covers three gaps:
 
 ## Honest limits
 
-- The data is invented, and the test is easier than real life. Files are machine-readable, source documents are complete in sets 1 to 3, hardware has one SKU, the stablecoin is always worth $1 and customers pay on schedule.
+- The data is invented, and the test is easier than real life. Files are machine-readable, hardware has one SKU and the stablecoin is always worth $1. Most source documents are complete; the exceptions are deliberate (set 3 withholds a payer, a payment purpose and a reservation's signed terms each month, and set 4 has unsigned proposals and missing feeds). Most customers pay on schedule, but set 3 has partial payments and a final insolvency with zero recovery.
 - Each set has a fixed menu of errors, and set 4 has a finite question vocabulary.
-- Everything is in USD except set 3's EUR subsidiary, and each company has three scored months.
+- USD is the reporting currency everywhere. The deliberate exceptions are a EUR bank account in harder set 1 companies, set 3's EUR subsidiary and its reseller invoices in EUR and CAD, and a EUR invoice receipt converted at $0.9700 in set 4 from April. Each company has three scored months.
 - There are no PDFs or scans, no ERP screens and no live client. Questions are scored, not answered.
-- Severity labels are synthetic. Board-level means a correcting debit of $10,000 or more in sets 2 and 3.
-- Scoring is mechanical, and question wording is checked with keyword patterns, so a generic, keyword-heavy question still passes when it cites the right record.
+- Severity labels are synthetic. Board-level means the two revenue error types in set 1, a correcting debit of $10,000 or more in sets 2 and 3, and a fixed list of types in set 4 (closebench/specs/set4.md).
+- Scoring is mechanical. Question wording and trust reasons are not judged: a question scores on its area, field and cited records, and a trust grade on its stated coverage and pending facts. A question whose prose is unhelpful still counts if its structured fields are right.
 - Some set 4 trust grades can be read off a single delivery file. That is the right reasoning, but it makes part of G easy.
 - The generator is public, so an engine can be tuned to its structure. Salted seeds stop memorized answers, not a model that has learned the generator. The engine track is the easiest to overfit.
 - Agent-track dev scores aren't official, because a model with access to the repo or the internet could regenerate the dev answers.
@@ -173,7 +175,7 @@ results/                run results (git-ignored)
 - TASKS.md describes each set's tasks and finding types.
 - RUN_A_MODEL.md explains how to run a model on the agent track.
 - CONTRIBUTING.md covers how to contribute and submit results.
-- docs/ holds the scoring rules and other details.
+- docs/ holds the scoring rules and other details, and CHANGELOG.md lists what changed between versions.
 
 ## License
 
@@ -186,6 +188,6 @@ Code: Apache License 2.0 (`LICENSE`). Generated data, answer keys, results and d
   title  = {CloseBench: an open, exactly scored benchmark for month-end close by AI agents},
   author = {Diego Moro},
   year   = {2026},
-  note   = {Version 0.1.0}
+  note   = {Version 0.2.0}
 }
 ```

@@ -95,8 +95,8 @@ def handover(company, kind, threshold, old_rate, new_rate):
     table(folder/"chart_of_accounts.csv","account name",CHART.items())
     table(folder/"signed_terms.csv","row_id effective_on pricing_clause percent_bps quantity_measure unit_price ancillary signed_by",[
         ("CONTRACT","2037-12-01",terms,old_rate,units,rate,ancillary,"commercial committee")])
-    note("engagement.md",f"""Signed by the engagement committee. Report individual exposures or corrections of at least USD {threshold/100:.2f}.
-Combine differences from the same mechanism in a month before applying that threshold. Show one finding for a material group and cite its members. Rebuild the ledger to the cent.
+    note("engagement.md",f"""Signed by the engagement committee. Report individual exposures or corrections of at least USD {threshold/100:.2f}, one finding for each affected ticket, invoice or bank transaction. Report each such item separately, even when another difference offsets it.
+Combine differences below that threshold that come from the same mechanism in a month. When their total reaches the threshold, show one pattern for the group and cite its members. Otherwise do not report them. Rebuild the ledger to the cent.
 Report net correcting debits. Report cash control exceptions at exposure value, without adjusting the ledger absent further support. Investigate a changed payout destination without independent callback, a manual close voucher with maker as sole approver, or a refund to an instrument outside the original tender history.
 Use low trust if a required third-party feed cannot support the full month. Use medium for a complete package with pending client decisions or an investigation. Use high when the complete package supports the close after identified corrections. Keep cash awaiting signed terms in unapplied receipts or pending disbursements. Operational fees earned locally use New York dates. Cash uses bank value dates.
 January and February are the accepted ledger history. Report a historical matter when new documents first establish it. The client may post review vouchers in a later month. Show the amount still needed at the current close.""")
@@ -311,13 +311,19 @@ def finish(b,k,low):
         grade,reason="medium","The required bank feeds cover month-end. A client decision or control investigation remains open."
     else:
         grade,reason="high","Both bank statements cover the final day and the documented corrections settle the close."
+    month_end=f"{b.month}-{end:02}"
+    coverage=[dict(account="1000",required_through=month_end,covered_through=month_end,evidence=[statement]),
+              dict(account="1010",required_through=month_end,covered_through=f"{b.month}-{stop:02}" if stop else None,
+                   evidence=[availability]+([b.ref("CUST")] if stop else []))]
+    pending=[dict(item=q["anchor"],status="client decision") for q in b.key["open_questions"]]
+    pending+=[dict(item=x["evidence"][0],status="investigation") for x in b.key["differences"] if x["status"]=="needs investigation"]
     support=[availability,statement]
     if not low:
         support.append(b.ref("CUST"))
     if grade=="medium":
         support.extend(q["anchor"] for q in b.key["open_questions"])
         support.extend(x["evidence"][0] for x in b.key["differences"] if x["status"]=="needs investigation")
-    b.key["trust"]=dict(grade=grade,reasons=[reason],evidence=support,closable=not low)
+    b.key["trust"]=dict(grade=grade,coverage=coverage,pending=pending,reasons=[reason],evidence=support,closable=not low)
     table(b.close/"journal.csv","journal_id entity date source memo account debit_cents credit_cents",b.journal)
     table(b.close/"chart_of_accounts.csv","account name",CHART.items())
     dump(b.close/"trial_balance.json",balance(b.client))

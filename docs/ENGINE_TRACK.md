@@ -49,7 +49,7 @@ python -m closebench score --set 1 --month closebench-data/dev/set1/COMPANY/2032
 - set 3 looks for duplicate supplier invoices and unexplained bank lines
 - set 4 only compares estimated wire advices to the bank trace
 
-It scores 22.04 on dev, with no false alarms. It's there to show the file contract and set a starting line. The oracle reads the answer key directly and scores 100, which checks that scoring works.
+It scores 21.51 on dev (CloseBench 0.2.0), with no false alarms. It's there to show the file contract and set a starting line. The oracle reads the answer key directly and scores 100, which checks that scoring works.
 
 ## Results
 

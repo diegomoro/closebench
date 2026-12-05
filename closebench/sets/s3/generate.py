@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 from .books import consolidate, reconstruct, translated
-from .layout import BOARD, CHART, MODELS, MONTHS, TYPES, csvin, csvout, dump, post, rate, read, tb
+from .layout import BOARD, CHART, MODELS, MONTHS, QUESTION_FIELDS, TYPES, csvin, csvout, dump, post, rate, read, tb
 from .sourcepack import export_month
 
 def generate(seed,difficulty,destination,salt=None):
@@ -37,6 +37,7 @@ def generate(seed,difficulty,destination,salt=None):
     (company/"onboarding.md").write_bytes(Path(__file__).with_name("onboarding.md").read_bytes())
     state,accounting={},{}
     opening,prior_usd=Counter(),Counter()
+    carried=[]
     for period in MONTHS:
         m=company/period
         ex,cl,tr=m/"exports",m/"client_close",m/"truth"
@@ -113,9 +114,16 @@ def generate(seed,difficulty,destination,salt=None):
         open_rows=[]
         for ref,kind,query in questions:
             wire=retainer if kind=="terms" else ref
-            open_rows.append(dict(entity="U1",area=kind,amount_cents=abs(int(bank[wire]["debit_less_credit"])),
+            open_rows.append(dict(entity="U1",area=kind,field=QUESTION_FIELDS[kind][0],
+                amount_cents=abs(int(bank[wire]["debit_less_credit"])),
                 evidence=[ref,wire] if kind=="terms" else [ref],question=query))
         dump(tr/"open_questions.json",open_rows)
+        # Items asked at earlier closes that the client has not answered yet. They stay provisional.
+        csvout(ex/"open_items.csv","trace document entity area field provisional_account amount_minor raised_in status",carried)
+        for q in open_rows:
+            trace=q["evidence"][-1]
+            carried.append((trace,q["evidence"][0] if q["area"]=="terms" else "",q["entity"],q["area"],q["field"],
+                            QUESTION_FIELDS[q["area"]][1],q["amount_cents"],period,"asked; no client reply yet"))
         docs={d["ref"]:d for d in read(ex/"office_archive.json")["register"]}
         decoys=[]
         for row in bank.values():

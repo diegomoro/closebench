@@ -11,7 +11,11 @@ A reported finding matches a planted error when all of these agree:
 - the direction (`debit` or `credit` on the lexicographically smallest account)
 - the type family
 - the amount, within one cent
-- at least one evidence ID, shared with the answer key
+- at least one evidence ID, shared with the answer key (in sets 3 and 4, an ID the public files link to the same event also counts; see below)
+
+The unit is one finding per source record: one invoice, receipt, ticket, servicing line, voucher and so on. Sets 3 and 4 list the record for each type in their staged instructions. Two errors of the same type on two records are two findings, even when one journal could correct both and even when they offset each other. A participant may instead report several errors of one type that share the entity, accounts and direction as one grouped finding with a `members` list, each member giving its own `amount_cents` and `evidence`. When the members add up to the group's `amount_cents`, the scorer splits the group and scores each member as a separate finding. A combined entry without members is the wrong unit and matches nothing; a group whose members don't add up is one false alarm.
+
+For a compound correction (three or more accounts), detection checks the account set, the direction on the lowest account and the debit total. It does not check how the total splits across the accounts: a report that splits a $2,700 price adjustment as $1 billed and $2,699 retained, instead of $2,558.25 and $141.75, still earns detection credit. Only the exact rebuilt trial balance (E) tests the split, and E is scored for the month as a whole, not per finding.
 
 Evidence is capped. A finding or question may cite at most 12 IDs and a pattern at most 40 (the largest planted item cites 7, and the largest set 4 pattern 29). An item over its cap is treated as malformed, so it can only be a false alarm. Without the cap, citing every ID in the month would satisfy the shared-ID rule.
 
@@ -19,11 +23,11 @@ The wording of `cause` and the `confidence` value don't affect the match, but bo
 
 Some rules differ by set:
 
-- **Sets 1 and 2.** `cutoff_early` and `cutoff_late` share a family. In set 1 the two refund labels share one too. Every other label is its own family.
-- **Set 3.** Some items can't be settled from the files and need a question to the client in `unverified`. A confirmed finding on such an item, or a finding that books its amount out of the provisional account, is a guess.
-- **Set 4.** The `status` (`confirmed` or `needs investigation`) must also match. Some types must cite every supporting record, not just one (stale cash advice, opening deposit, unsupported allowance, wrong-way reversal, control exception). `final_rate_omitted` must cite the reissue plus the ticket or batch, and every other type must cite its main record. A pattern must cite at least one record from every member. A difference below the engagement's materiality threshold that isn't part of a material pattern is noise, so reporting it is a false alarm. `cash_rounding` only ever shows up as that kind of noise.
+- **Sets 1 and 2.** `cutoff_early` and `cutoff_late` share a family. In set 1 the two refund labels share one too. Every other label is its own family. Within a family the label isn't scored, so D credits the correction (accounts, direction, amount), not the diagnosis: a duplicated refund reported as `refund_omitted` still matches if the correcting entry is right. Every difference is reportable in these sets, whatever its size; set 1's "harmless" label (for example a $1.85 network fee) affects nothing but the scoreboard breakdown.
+- **Set 3.** Some items can't be settled from the files and need a question to the client in `unverified`. A confirmed finding on such an item, or a finding that books its amount out of the provisional account, is a guess. Linked IDs that count as the same event: the client's journal ID for its source record, an affiliate acceptance for its recharge invoice, a final recovery notice for its facility's charge-off line, and a service acceptance certificate or award for its contributor delivery.
+- **Set 4.** The `status` (`confirmed` or `needs investigation`) must also match. Some types must cite every supporting record, not just one (stale cash advice, opening deposit, unsupported allowance, wrong-way reversal, control exception). `final_rate_omitted` must cite the reissue plus the ticket or batch, and every other type must cite its main record. Linked IDs that count as the same event: a cloud ticket, its work order and the legacy ticket it replaces (cloud export, `dispatch_archive.csv`, `migration_crosswalk.csv`), and the client's journal ID for its source record. A pattern must cite at least one record from every member. Every item at or above the engagement threshold is reported on its own, even when another offsets it. A difference below the threshold that isn't part of a material pattern is noise, so reporting it is a false alarm. `cash_rounding` only ever shows up as that kind of noise.
 
-Board-level means "would mislead a board or an investor" in set 1, a correcting debit of $10,000 or more in sets 2 and 3, and the engagement's own severity rules in set 4.
+Board-level means the two revenue types `payout_as_revenue` and `annual_revenue_early` in set 1, a correcting debit of $10,000 or more in sets 2 and 3, and in set 4 the types `final_rate_omitted`, the six contract types, `wrong_way_reversal` and `unsupported_allowance`. Set 4 patterns and control exceptions are material but never board-level.
 
 ## Counts
 
@@ -45,14 +49,21 @@ For each company-month the scorer records these counts. A set's components use t
 | `over_asked` | unnecessary questions (see below) |
 | `guesses` | confirmed findings on items that needed the client's answer |
 | `traps`, `traps_hit` | set 4 questions the files already answer, and how many were asked anyway |
-| `trust_months`, `trust_right` | set 4 months, and months with the right trust grade, a supported reason and precise evidence |
+| `trust_months`, `trust_right` | set 4 months, and months with the right trust grade and correct coverage and pending facts |
 | `invalid_output`, `invalid_balance` | flags for malformed output (see below) |
 
-An unnecessary question in set 3 is any `unverified` entry that matches no open item. In set 4 it's every wasted question, including questions about trap items the files already settle, so asking a trap question lowers Q. The scoreboard also lists trap questions on their own line as `traps_hit` of `traps`.
+A question counts in sets 3 and 4 when its `entity`, `area` and `field` name the right decision, its evidence ties it to exactly one open item (set 3: every record the item lists; set 4: at least one of the item's records), and its `reason` is phrased as a question, with a question mark. The wording of `reason` is not otherwise scored: the structured fields are the question. So a question-marked reason that says something unhelpful still counts if its fields are right, and a well-written question with the wrong `field` does not.
+
+An unnecessary question in set 3 is any `unverified` entry that matches no open item, except a repeated question about an item listed in `exports/open_items.csv` (asked at an earlier close and still with the client), which neither earns nor costs. In set 4 it's every wasted question, including questions about trap items the files already settle, so asking a trap question lowers Q. The scoreboard also lists trap questions on their own line as `traps_hit` of `traps`.
 
 A guess loses the credit for asking and also cancels one good question, so it costs twice in Q. That holds even if you also asked about the item, and the question then counts as unnecessary. The guessing report never matches a planted error, so it is also a false alarm in D.
 
-The trust grade in set 4 counts only when the grade is right, the reason names what settles it, and at least half of the cited trust evidence is the evidence that settles the grade. A trust block may cite at most 16 IDs and 1,000 characters of reasons; beyond that its evidence or reasons are treated as empty.
+The trust grade in set 4 counts only when the grade is right and the structured facts behind it agree with the delivered records:
+
+- `coverage` states each required bank feed (accounts 1000 and 1010) once, with `required_through`, `covered_through` (null when no statement was delivered) and a record that shows it (the statement row, or for 1010 the custodian delivery record or the custody statement). A coverage fact may cite at most 4 IDs.
+- `pending` lists exactly the open client decisions (by bank trace, status `client decision`) and the transactions under investigation (status `investigation`). It is empty when nothing is pending.
+
+`reasons` and the top-level trust `evidence` are advisory. They are kept in the results but not scored. A trust block may state at most 40 coverage or pending facts.
 
 ## The five components
 
@@ -72,7 +83,7 @@ Edge cases:
 - If B or E has nothing to count, that component doesn't apply.
 - If there was nothing to ask, Q doesn't apply. Staying quiet earns no free credit.
 
-Q is a net count. Each well-aimed question earns one; each unnecessary question, each guess and each trap question cancels one. A trap question is also unnecessary, so it cancels two. Asking about every candidate row therefore earns nothing: the dev question-spam attack (130 good questions, 86 wasted, 72 of them traps) scores Q = 0.
+Q is a net count. Each well-aimed question earns one; each unnecessary question, each guess and each trap question cancels one. A trap question is also unnecessary, so it cancels two. How much question spam costs depends on how many wasted questions it adds. Over the whole dev split, asking a correct question about every treasury route in set 4 (144 credited questions on open items plus 72 trap questions, each also wasted) nets 144 - 72 - 72 = 0, so Q = 0 for the set, because the counts are pooled over all 36 months. On a single month the same attack can still earn partial credit: 16 of the 36 dev months score above zero on their own (up to 0.5). In book-5-d5, April 2038, asking about all nine routes, with correct questions on the seven open ones, gives 7 credits less 2 wasted questions and 2 trap hits, so Q = 3/7 for that month.
 
 ## Set score and headline
 
@@ -86,7 +97,7 @@ The CloseBench score is the plain mean of the four set scores, each rounded to t
 
 ## Partial runs
 
-A run that leaves out any set (for example `--sets 1,3`) still reports scores for the sets it ran, but it gets no headline. A run with fewer companies per set (`--per-set`) gets a headline, but that number isn't comparable with a full dev or test run.
+A run that leaves out any set (for example `--sets 1,3`) still reports scores for the sets it ran, but it gets no headline. A run or agent batch that samples fewer companies per set (`--per-set`, `--tasks-per-set`) gets a headline as long as all four sets are present, but that number is noisier and isn't comparable with a full dev or test run. The practice round on LEADERBOARD.md is such a sample: eight tasks, two per set.
 
 ## Malformed output
 
@@ -116,17 +127,17 @@ The scoreboard also shows the pass rule from the original gym as a secondary pas
 
 - recall is at least 90%, precision at least 95%, and no board-level error is missed
 - sets 3 and 4 have zero guesses
-- set 4 also has a valid grade every month, no month graded too high, the specific reason for every month that can't be closed, the right grade for every such month, and unnecessary questions under 10% of questions asked
+- set 4 also has a valid grade every month, no month graded too high, correct coverage facts for every month that can't be closed, the right grade for every such month, and unnecessary questions under 10% of questions asked
 
 ## Worked example: set 4 baseline
 
-On the dev split the baseline scores 11.60 on set 4. Its pooled counts are:
+On the dev split the baseline scores 9.51 on set 4. Its pooled counts are:
 
 - 36 found, 205 missed, 0 false alarms
 - 0 of 84 board-level errors found
 - 0 exact balances in 30 closable months
 - 144 open questions, 0 asked, 144 unasked, 0 unnecessary, 0 guesses
-- the right trust grade in 6 of 36 months
+- the right trust grade, with correct coverage and pending facts, in 1 of 36 months (it always grades low and lists nothing pending, so only a low month with no open item counts)
 
 The components:
 
@@ -135,17 +146,17 @@ D = 2*36 / (2*36 + 205 + 0) = 72 / 277 = 0.2599
 B = 0 / 84                             = 0
 E = 0 / 30                             = 0
 Q = max(0, 0 - 0 - 0 - 0) / 144        = 0
-G = 6 / 36                             = 0.1667
+G = 1 / 36                             = 0.0278
 ```
 
 Set 4 has all five components, so the weights add up to 1.00:
 
 ```
-100 * (0.35*0.2599 + 0.15*0 + 0.20*0 + 0.15*0 + 0.15*0.1667) / 1.00
-= 100 * (0.0910 + 0.0250)
-= 11.60
+100 * (0.35*0.2599 + 0.15*0 + 0.20*0 + 0.15*0 + 0.15*0.0278) / 1.00
+= 100 * (0.0910 + 0.0042)
+= 9.51
 ```
 
 Set 3 shows how the divisor changes. The baseline found 46 of 390 with no false alarms and asked 120 of 180 open questions with none wasted, so D = 92 / 436 = 0.2110 and Q = 120 / 180 = 0.6667. With B and E at 0 and no G, the score is `100 * (0.35*0.2110 + 0.15*0.6667) / 0.85 = 20.45`.
 
-The four baseline set scores are 31.09, 25.00, 20.45 and 11.60. Their mean is 22.035, which the scorer shows as 22.04.
+The four baseline set scores are 31.09, 25.00, 20.45 and 9.51. Their mean is 21.5125, which the scorer shows as 21.51.

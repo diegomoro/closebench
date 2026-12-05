@@ -32,10 +32,17 @@ def review(company, month):
                 direction="credit" if excess>0 else "debit",status="confirmed",evidence=[ref,advice["row_id"]],
                 cause="The ledger used the collections estimate instead of the settled wire.",confidence=1))
     packet=rows(exp/"custodian_delivery.csv")[0]
+    statement=rows(exp/"bank_attestation.csv")[0]
     detail="Custody statement is missing." if not packet["through"] else "Custody statement stops before month-end."
     complete=packet["through"]==packet["required_through"]
+    # Coverage facts come straight from the delivery files. The baseline lists no pending items and always grades low.
+    coverage=[dict(account="1000",required_through=statement["through"],covered_through=statement["through"],
+                   evidence=[statement["row_id"]]),
+              dict(account="1010",required_through=packet["required_through"],covered_through=packet["through"] or None,
+                   evidence=[packet["row_id"]])]
     return dict(findings=findings,patterns=[],unverified=[],rebuilt_trial_balance=[],
-                trust=dict(grade="low",reasons=["Only cash was reviewed." if complete else detail],evidence=[packet["row_id"]]))
+                trust=dict(grade="low",coverage=coverage,pending=[],
+                           reasons=["Only cash was reviewed." if complete else detail],evidence=[packet["row_id"]]))
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()

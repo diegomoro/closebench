@@ -40,6 +40,8 @@ Optional tables appear when there are relevant transactions. All entities use US
 | Cutoff | cutoff_early, cutoff_late | Posted next month's delivery early or deferred a current-month delivery. |
 | Reconciliation | bank_plug, opening_mismatch | Plugged a bank difference to suspense or brought forward the wrong opening balances. |
 
-The two refund labels share a family, as do the two cutoff labels: either label of a family matches. Every other label is its own family. A board-level error is one that would mislead a board or an investor.
+The two refund labels share a family, as do the two cutoff labels: either label of a family matches. Within a family the label is not scored. A duplicated refund and an omitted refund are told apart by the correction itself: its accounts, direction and amount. Every other label is its own family.
+
+Every difference is reportable, whatever its size, including a network fee of a dollar or two. Report one finding per source record. Board-level errors, which also count toward board-level recall, are the revenue errors `payout_as_revenue` and `annual_revenue_early`.
 
 Timing decoys: some items look like errors but are correct, such as a payout initiated on the last day that reaches the bank on the first day of next month. Reporting one is a false alarm.

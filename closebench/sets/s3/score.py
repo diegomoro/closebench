@@ -1,9 +1,8 @@
 """Score a close against private differences and unresolved evidence."""
 import json
-import re
 from collections import Counter
 from pathlib import Path
-from .layout import BOARD, csvin, read
+from .layout import BOARD, QUESTION_FIELDS, csvin, read
 
 def refs(obj):
     if isinstance(obj,dict) and isinstance(obj.get("evidence"),list):
@@ -25,14 +24,67 @@ def match_reports(edges):
         assign(i,set())
     return owners
 
-def compatible(f,t):
+def links(month):
+    """Public references that identify the same event, as {id: set of equivalent ids}.
+
+    The client's journal ID for a posting stands for its source record. An affiliate acceptance names the
+    recharge invoice it accepts. A final recovery notice names the facility whose charge-off line it decides.
+    A service acceptance certificate and its award name the same contributor delivery.
+    """
+    parent={}
+    def find(x):
+        while parent.get(x,x)!=x:
+            x=parent[x]
+        return x
+    def join(a,b):
+        if a and b:
+            parent[find(a)]=find(b)
+    ex=month/"exports"
+    for r in csvin(month/"client_close"/"journal.csv"):
+        join(r["journal_id"],r["source"])
+    for d in read(ex/"office_archive.json")["register"]:
+        if d["kind"]=="affiliate acceptance":
+            join(d["ref"],d.get("invoice"))
+    if (ex/"recovery_notices.csv").exists():
+        lines={}
+        for r in csvin(ex/"servicing_cycle.csv"):
+            if r["resolution"]=="final charge-off":
+                lines[r["facility"]]=r["line"]
+        for r in csvin(ex/"recovery_notices.csv"):
+            join(r["notice"],lines.get(r["facility"]))
+    if (ex/"service_acceptance.csv").exists():
+        awards={r["award"]:r["delivery_hash"] for r in csvin(ex/"award_terms.csv")}
+        for r in csvin(ex/"service_acceptance.csv"):
+            join(r["certificate"],awards.get(r["award"]))
+            join(r["award"],awards.get(r["award"]))
+    groups={}
+    for x in list(parent):
+        groups.setdefault(find(x),set()).add(x)
+    out={}
+    for members in groups.values():
+        members=members|{find(next(iter(members)))}
+        for x in members:
+            out[x]=members
+    return out
+
+def closure(ids,alias):
+    result=set()
+    for x in ids:
+        result|=alias.get(x,{x})
+    return result
+
+def compatible(f,t,accepted):
     return (isinstance(f,dict) and f.get("type")==t["type"] and f.get("entity")==t["entity"]
             and isinstance(f.get("accounts"),list) and all(isinstance(a,str) for a in f["accounts"])
             and sorted(f["accounts"])==t["accounts"] and f.get("direction")==t["direction"]
             and type(f.get("amount_cents")) is int and f["amount_cents"]>0
-            and abs(f["amount_cents"]-t["amount_cents"])<=1 and refs(f).intersection(t["evidence"])
+            and abs(f["amount_cents"]-t["amount_cents"])<=1 and refs(f).intersection(accepted)
             and isinstance(f.get("cause"),str) and f["cause"].strip()
             and type(f.get("confidence")) in (float,int) and 0<=f["confidence"]<=1)
+
+def asks(u):
+    """A client question: an object whose reason is phrased as a question. The wording is otherwise not scored."""
+    return isinstance(u,dict) and isinstance(u.get("reason"),str) and "?" in u["reason"]
 
 def tbmap(rows):
     result={}
@@ -51,37 +103,41 @@ def score(month,pred):
     fs,us=pred["findings"],pred["unverified"]
     if not all(isinstance(x,list) for x in (fs,us,pred["rebuilt_trial_balance"])):
         raise ValueError("findings, unverified and rebuilt_trial_balance must be arrays")
-    aliases=[set(q["evidence"]) for q in qs]
-    by_ref={ref:i for i,q in enumerate(qs) for ref in q["evidence"]}
-    for r in csvin(month/"client_close"/"journal.csv"):
-        if r["source"] in by_ref:
-            aliases[by_ref[r["source"]]].add(r["journal_id"])
+    alias=links(month)
+    aliases=[closure(q["evidence"],alias) for q in qs]
     guessed=set()
     guessing_reports=set()
     for i,f in enumerate(fs):
         for j,q in enumerate(qs):
-            provisional={"terms":"2110","payment":"1990","receipt":"2100"}[q["area"]]
+            provisional=QUESTION_FIELDS[q["area"]][1]
             amount_match=(isinstance(f,dict) and f.get("entity")==q["entity"]
                 and type(f.get("amount_cents")) is int and abs(f["amount_cents"]-q["amount_cents"])<=1
                 and isinstance(f.get("accounts"),list) and provisional in f["accounts"])
             if refs(f).intersection(aliases[j]) or amount_match:
                 guessed.add(j)
                 guessing_reports.add(i)
-    matches=match_reports([[j for j,t in enumerate(items) if compatible(f,t)]
+    accepted=[closure(t["evidence"],alias) for t in items]
+    matches=match_reports([[j for j,t in enumerate(items) if compatible(f,t,accepted[j])]
                            if i not in guessing_reports else [] for i,f in enumerate(fs)])
     owners=set(matches.values())
     wrong=[f for i,f in enumerate(fs) if i not in owners]
-    topics={"receipt":r"pay(er|or)|customer|invoice|remit|who|source|origin|sent|sender",
-            "payment":r"invoice|purpose|agreement|receipt|loan|reimburs|contract|service|what.*for|why|nature|support",
-            "terms":r"term|clause|contract|agreement|earn|refund|deliver|obligation|reservation|signed|addendum"}
+    # Structured question: entity, area and field name the missing decision; the cited records tie it to the item.
     open_edges=[]
     for u in us:
-        text=u.get("reason","") if isinstance(u,dict) else ""
-        request=isinstance(text,str) and bool(re.search(r"[?]|\b(please|provide|confirm|identify|request|clarify|which|who|what|whether|need)\b",text,re.I))
-        open_edges.append([j for j,q in enumerate(qs) if j not in guessed and request and re.search(topics[q["area"]],text,re.I)
-            and u.get("entity")==q["entity"] and set(q["evidence"]).issubset(refs(u))
-            and not any(refs(u).intersection(other["evidence"]) for other in qs if other!=q)])
+        cited=refs(u)
+        open_edges.append([j for j,q in enumerate(qs) if j not in guessed and asks(u)
+            and u.get("entity")==q["entity"] and u.get("area")==q["area"] and u.get("field")==q["field"]
+            and all(cited&closure([e],alias) for e in q["evidence"])
+            and not any(cited&aliases[k] for k in range(len(qs)) if k!=j)])
     answered=match_reports(open_edges)
+    # Questions repeated about items already with the client (exports/open_items.csv) neither earn nor cost.
+    carried_ids=set()
+    if (month/"exports"/"open_items.csv").exists():
+        for r in csvin(month/"exports"/"open_items.csv"):
+            carried_ids|=closure([x for x in (r["trace"],r["document"]) if x],alias)
+    answered_rows=set(answered.values())
+    carried=sum(1 for i,u in enumerate(us) if i not in answered_rows and refs(u)&carried_ids
+                and not any(refs(u)&a for a in aliases))
     found=[t for j,t in enumerate(items) if j in matches]
     missed=[t for j,t in enumerate(items) if j not in matches]
     s=dict(company=month.parent.name,month=month.name,found=len(found),missed=len(missed),
@@ -89,7 +145,7 @@ def score(month,pred):
         and type(f.get("amount_cents")) is int and abs(f["amount_cents"]-d["amount_cents"])<=1
         and refs(f).intersection(d["evidence"]) for d in decoys) for f in wrong),
         planted_cents=sum(t["amount_cents"] for t in items),found_cents=sum(t["amount_cents"] for t in found),
-        board_missed=sum(t["severity"]==BOARD for t in missed),unverified_correct=len(answered),
+        board_missed=sum(t["severity"]==BOARD for t in missed),unverified_correct=len(answered),carried_forward=carried,
         ignored=len(qs)-len(answered)-len(guessed),guesses=len(guessed),guess_reports=len(guessing_reports),
         exact=int(tbmap(pred["rebuilt_trial_balance"])==tbmap(read(truth/"trial_balance.json"))),months=1)
     for tag,rows in (("found",found),("missed",missed)):
@@ -106,7 +162,7 @@ def metrics(s):
     return s
 
 def total(rows):
-    fields="found missed false_alarms decoy_reports planted_cents found_cents board_missed unverified_correct ignored guesses guess_reports exact months".split()
+    fields="found missed false_alarms decoy_reports planted_cents found_cents board_missed unverified_correct carried_forward ignored guesses guess_reports exact months".split()
     result={k:sum(r[k] for r in rows) for k in fields}
     for part in ("found","missed"):
         for axis in ("type","severity"):

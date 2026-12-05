@@ -75,10 +75,11 @@ The rest of the finding:
 - `entity` is the company whose books need the fix (U1, U2, E2 and so on).
 - `accounts` must be the complete set of accounts the fix touches, each once.
 - `evidence` lists export record IDs (row IDs, tickets, traces, document refs). At least one must match the answer key. Set 4 is stricter for some types, as noted in that section.
-- `type` must be one of the set's labels. Most labels are their own family. In sets 1 and 2 `refund_duplicate` and `refund_omitted` share a family, and so do `cutoff_early` and `cutoff_late`.
+- `type` must be one of the set's labels. Most labels are their own family. In sets 1 and 2 `refund_duplicate` and `refund_omitted` share a family, and so do `cutoff_early` and `cutoff_late`. Within a family the label isn't scored; the correction (accounts, direction, amount) is.
+- One finding covers one source record: one invoice, receipt, ticket, servicing line and so on. Sets 3 and 4 list the record for each type. Two errors of the same type on two records are two findings. You may group them in one entry only if you list each record in `members` with its own `amount_cents` and `evidence`; the scorer then scores each member separately.
 - `cause` and `confidence` must be present in every set: a non-empty `cause` and a numeric `confidence` between 0 and 1. Their wording and value don't change the match. In set 4 a match also needs the right `status`.
 
-The amount may be off by one cent. Each report matches at most one planted error, so reporting the same error twice gives one hit and one false alarm. The full rules are in [closebench/specs/output.md](closebench/specs/output.md) and [docs/SCORING.md](docs/SCORING.md).
+The amount may be off by one cent. For a compound fix the match checks the account set, the direction and the debit total, not how the total splits across accounts; only the exact rebuilt trial balance tests the split. Each report matches at most one planted error, so reporting the same error twice gives one hit and one false alarm. The full rules are in [closebench/specs/output.md](closebench/specs/output.md) and [docs/SCORING.md](docs/SCORING.md).
 
 Each example below shows the correcting entry as a table and then the finding fields that have to match. A real report must also carry `cause` and `confidence`.
 
@@ -1090,7 +1091,7 @@ Three kinds of items look wrong and are right. Reporting any of them is a false 
 
 A USD parent (U1) owns a EUR subsidiary (E2), and both roll up into a GROUP consolidation. Closes run July to September 2036. Each company has one of six models: an online brand, a software reseller, a lender, a membership box, a token studio or an insurer-paid practice. The client's onboarding notes in the client folder are the file guide and the policy manual, so read them first ([closebench/sets/s3/onboarding.md](closebench/sets/s3/onboarding.md)). A correcting debit of $10,000 or more is board-level. The spec is [closebench/specs/set3.md](closebench/specs/set3.md).
 
-A finding names the entity it fixes. The knock-on effect on GROUP is part of the rebuilt trial balance, not a separate finding. Record IDs here are opaque hashes like `N5A1D65B6480F`.
+A finding names the entity it fixes. The knock-on effect on GROUP is part of the rebuilt trial balance, not a separate finding. Record IDs here are opaque hashes like `N5A1D65B6480F`. The onboarding notes list the record each type is reported per (one finding per gift load, per servicing line and so on). Some linked records count as the same event: the client's journal ID for its source record, an affiliate acceptance for its recharge, a final recovery notice for its facility's charge-off line, and an acceptance certificate or award for its contributor delivery. Training invoices carry a `delivered` day: the invoice is issued only after the course is delivered.
 
 ### receivable_not_written_down
 
@@ -1497,7 +1498,15 @@ The three kinds, with their provisional accounts:
 - a payment out with no stated purpose, held in 1990 Unclassified disbursements
 - a project reservation whose signed terms are missing, held in 2110 Contract advances
 
-A question counts when it names the right entity, reads as a request, mentions the topic (payer, purpose or terms), and cites every record of that item without pointing at a different open item.
+A question counts when it names the right `entity`, `area` and `field`, cites every record of that item without pointing at a different open item, and its `reason` is phrased as a question (with a question mark). The wording is otherwise not scored.
+
+| Open item | area | field |
+|---|---|---|
+| receipt with no payer | `receipt` | `payer` |
+| payment with no purpose | `payment` | `purpose` |
+| reservation without signed terms | `terms` | `earning_event` |
+
+From August, `exports/open_items.csv` lists the questions asked at earlier closes that the client hasn't answered. Their cash is still in the provisional accounts. Leave them out of `unverified`; a repeated question about one of them neither earns nor costs anything.
 
 Example, field-1-d1, July 2036. All three appear:
 
@@ -1511,6 +1520,7 @@ The third one, written up:
 {
   "entity": "U1",
   "area": "terms",
+  "field": "earning_event",
   "reason": "Can you send the signed terms showing when this reservation fee is earned?",
   "evidence": ["N6754A2A250F4", "N5A853D3EE697"]
 }
@@ -1522,7 +1532,7 @@ The third one, written up:
 
 Six engagements, January to May 2038: a seller marketplace with advances, construction with retention, usage software sold through resellers, fund administration, clinic capitation and freight brokerage. January and February are accepted history. March, April and May are scored. The spec is [closebench/specs/set4.md](closebench/specs/set4.md).
 
-There's no clean onboarding note. The departing bookkeeper left a `handover/` folder with a last-day email, an old checklist, the chart, the signed contract terms and an engagement letter. The letter sets the materiality threshold (at least $100.00 in book-1-d1; other engagements use $125.00 or $150.00), says to group same-mechanism differences before applying it, and defines the trust grades.
+There's no clean onboarding note. The departing bookkeeper left a `handover/` folder with a last-day email, an old checklist, the chart, the signed contract terms and an engagement letter. The letter sets the materiality threshold (at least $100.00 in book-1-d1; other engagements use $125.00 or $150.00), says to report each item at or above it separately even when another offsets it, says to group smaller same-mechanism differences into a pattern, and defines the trust grades. Board-level items are `final_rate_omitted`, the six contract types, `wrong_way_reversal` and `unsupported_allowance`; everything else is material but not board-level.
 
 Records disagree on purpose. A contract is amended mid-month (`signed_change_order.csv`), the chart moves collection charges from 6310 to 6320 on April 15 (`chart_order.csv`), a cloud billing export only partly maps back to legacy IDs (`migration_crosswalk.csv`), and a resumed export repeats rows. The client also posts review vouchers in later months, so a finding reports what's still needed at the current close.
 
@@ -1533,6 +1543,7 @@ The set extends the output with `status` (`confirmed` or `needs investigation`),
 - `final_rate_omitted` needs the reissue plus the affected ticket or batch.
 - Other types need the affected ticket or transaction cited.
 - A pattern needs at least one record from every member.
+- Linked IDs count as the same record: a cloud ticket, its work order and the legacy ticket it replaces (`dispatch_archive.csv`, `migration_crosswalk.csv`), and the client's journal ID for its source.
 
 ### The six contract types
 
@@ -1763,7 +1774,7 @@ Board-level.
 
 **How to spot it.** `collections_screen.csv` gives gross and net for each settlement, and bank activity confirms the net. The January and February closes split gross receivable and collection charge, so the same treatment applies now.
 
-**Why it's a pattern.** Each charge is around $10, under the engagement's threshold ($100 in book-1-d1), so none is reportable on its own. The engagement letter says to combine differences from the same mechanism in a month before applying the threshold. When the month's total reaches the threshold, report one entry in `patterns` (not in `findings`) for the total, and cite at least one record from every member. Leave the individual members out of `findings`.
+**Why it's a pattern.** Each charge is around $10, under the engagement's threshold ($100 in book-1-d1), so none is reportable on its own. The engagement letter says to combine differences below the threshold that come from the same mechanism in a month. When the month's total reaches the threshold, report one entry in `patterns` (not in `findings`) for the total, and cite at least one record from every member. Leave the individual members out of `findings`.
 
 **Example, book-1-d1, March 2038.** Fourteen acquirer settlements, `001-03-C00` to `001-03-C13`, each with a matching collections row `001-03-A00` to `001-03-A13`. The first is $512.99 gross and $502.83 net, so $10.16 was netted. The fourteen differences add up to $143.61. In March the charges go to 6310, which is still the active account until the April 15 chart change.
 
@@ -1827,7 +1838,7 @@ Example, book-1-d1, March 2038. Bank row `001-03-CONV` receives $194.00 for a sa
 }
 ```
 
-The same month has a mirror image. Invoice `001-03-V1` is $751.21 of field service booked to 6200. The two errors cancel in the totals, but they're two separate findings in opposite directions.
+The same month has a mirror image. Invoice `001-03-V1` is $751.21 of field service booked to 6200. The two errors cancel in the totals, but each is above the threshold, so the engagement letter makes them two separate findings in opposite directions. Don't net them.
 
 ### opening_deposit
 
@@ -1976,7 +1987,7 @@ Set 4 has no separate decoy list. These are the things that look wrong and aren'
 
 Each month has a few payments that look like they need a client decision. Each has a bank row (`W..`), a treasury remittance (`T..`), a document index entry (`IX..`) and a docket (`D..`) in a register named after the area, such as `installation_work_scope.csv`. If the register only has an unsigned proposal, ask. If it has a signed record, the answer is already in the files, so book it and don't ask. Asking about a settled item is a trap question. It counts as a wasted question and is also reported separately as a trap hit.
 
-A question counts when it names the right `entity`, `area` and `field`, reads as a request, mentions the topic, and cites records of that item only. Dev has 144 open questions and 72 traps.
+A question counts when it names the right `entity`, `area` and `field`, its `reason` is phrased as a question (with a question mark), and it cites records of that item only. The wording is otherwise not scored. Dev has 144 open questions and 72 traps.
 
 **Open question, book-1-d1, March 2038.** Bank row `001-03-W72` pays $744.41 on March 10 marked "installation / treasury request". Remittance `001-03-T72` and index `001-03-IX1` point to docket `001-03-D72` in `installation_work_scope.csv`, which only holds an unsigned proposal. The client parked the cash in 1980 Disbursements pending support, which is right. Ask:
 
@@ -1994,16 +2005,32 @@ A question counts when it names the right `entity`, `area` and `field`, reads as
 
 ### Set 4 trust grades
 
-Each month needs a `trust` object with `grade`, `reasons` and `evidence`. The engagement letter defines the grades:
+Each month needs a `trust` object with a `grade` and two lists of facts:
 
-- **low** when a required third-party feed can't support the full month. The month can't be closed, an empty rebuilt trial balance is fine, and the balance isn't scored. Findings and questions still count. Reasons must name the custody feed (account 1010) and the gap, and evidence must cite the delivery record.
-- **medium** for a complete package with a pending client decision or an open investigation. Reasons must say so, and evidence must cite at least one of the open items.
-- **high** when the package is complete and the identified corrections settle the close. Evidence must cite both bank statement rows.
+- `coverage`: one entry per required bank feed, account `1000` (operating) and `1010` (custody), each with `required_through`, `covered_through` (`null` if no statement arrived) and `evidence` citing the statement row, or for 1010 the custodian delivery record or the custody statement.
+- `pending`: every open client decision (`item` is the bank trace, `status` is `client decision`) and every transaction under investigation (`status` is `investigation`). Empty when nothing is open.
+
+The grade counts when it's right and every fact agrees with the delivered records. `reasons` and top-level `evidence` are optional and not scored. The engagement letter defines the grades:
+
+- **low** when a required third-party feed can't support the full month. The month can't be closed, an empty rebuilt trial balance is fine, and the balance isn't scored. Findings and questions still count.
+- **medium** for a complete package with a pending client decision or an open investigation.
+- **high** when the package is complete and the identified corrections settle the close.
 
 Dev has 29 medium, 6 low and 1 high month. Grading a month higher than it deserves fails the gym's pass mark.
 
-**Medium, book-1-d1, March 2038.** Bank attestation `001-03-STMT` and custody statement `001-03-CUST` both run through March 31, and custodian delivery `001-03-PKT` covers the full month. The installation question (`001-03-W72`) is still open, so the grade is medium. The key's evidence is `001-03-PKT`, `001-03-STMT`, `001-03-CUST` and `001-03-W72`.
+**Medium, book-1-d1, March 2038.** Bank attestation `001-03-STMT` and custody statement `001-03-CUST` both run through March 31, and custodian delivery `001-03-PKT` covers the full month. The installation question (`001-03-W72`) is still open, so the grade is medium:
 
-**Low, book-1-d1, May 2038.** Custodian delivery `001-05-PKT` requires account 1010 through May 31, but the daily summary only runs through May 15. The key's reason is "The custody bank statement stops on day 15." and its evidence is `001-05-PKT` and `001-05-STMT`. In other low months the custody statement is missing altogether.
+```json
+{
+  "grade": "medium",
+  "coverage": [
+    {"account": "1000", "required_through": "2038-03-31", "covered_through": "2038-03-31", "evidence": ["001-03-STMT"]},
+    {"account": "1010", "required_through": "2038-03-31", "covered_through": "2038-03-31", "evidence": ["001-03-PKT"]}
+  ],
+  "pending": [{"item": "001-03-W72", "status": "client decision"}]
+}
+```
 
-**High, book-9-d4, March 2038.** Bank attestation `009-03-STMT` and custody statement `009-03-CUST` both cover March 31, delivery `009-03-PKT` is complete, and there are no open questions or investigations. The key's reason is "Both bank statements cover the final day and the documented corrections settle the close."
+**Low, book-1-d1, May 2038.** Custodian delivery `001-05-PKT` requires account 1010 through May 31, but the daily summary only runs through May 15, so the 1010 fact is `"covered_through": "2038-05-15"`. In other low months the custody statement is missing altogether and the fact is `null`.
+
+**High, book-9-d4, March 2038.** Bank attestation `009-03-STMT` and custody statement `009-03-CUST` both cover March 31, delivery `009-03-PKT` is complete, and there are no open questions or investigations, so `pending` is empty.

@@ -7,16 +7,17 @@ from pathlib import Path
 from closebench import scoring, sets
 from tests import shared
 
-# Baseline results of the original gym on the same seeds (source scoreboards and reruns of its code).
+# Baseline results on the same seeds. Sets 1 to 3 match the original gym's scoreboards. Set 4's trust count fell
+# from 6 to 1 in 0.2.0, when the grade began to require structured pending items (the baseline lists none).
 DOCUMENTED_BASELINE = {
     1: dict(found=91, material=444, false_alarms=0, board_missed=19, exact=4, months=60),
     2: dict(found=153, material=459, false_alarms=0, board_missed=60, exact=0, months=60),
     3: dict(found=46, material=390, false_alarms=0, board_missed=57, exact=0, months=60, asked=120, questions=180, guesses=0),
     4: dict(found=36, material=241, false_alarms=0, board_missed=84, exact=0, months=36, asked=0, questions=144,
-            guesses=0, trust_right=6),
+            guesses=0, trust_right=1),
 }
-DOCUMENTED_HEADLINE = 22.04
-DOCUMENTED_SET_SCORES = {1: 31.09, 2: 25.00, 3: 20.45, 4: 11.60}
+DOCUMENTED_HEADLINE = 21.51
+DOCUMENTED_SET_SCORES = {1: 31.09, 2: 25.00, 3: 20.45, 4: 9.51}
 
 
 class OracleAndBaseline(unittest.TestCase):
@@ -144,14 +145,40 @@ class EdgeCases(unittest.TestCase):
             c = self.score(k, p)
             self.assertEqual((c["missed"], c["false_alarms"]), (1, 1), k)
 
-    def test_trust_evidence_spam_does_not_earn_the_grade(self):
+    def test_trust_fact_evidence_spam_does_not_earn_the_grade(self):
         spec, month = first_month(4)
         p = spec.oracle(month)
-        p["trust"]["evidence"] = p["trust"]["evidence"] + [f"filler-{i}" for i in range(scoring.TRUST_EVIDENCE_CAP)]
+        for fact in p["trust"]["coverage"]:
+            fact["evidence"] = fact["evidence"] + [f"filler-{i}" for i in range(scoring.COVERAGE_EVIDENCE_CAP)]
         self.assertEqual(self.score(4, p)["trust_right"], 0)
         p = spec.oracle(month)
-        p["trust"]["evidence"] = p["trust"]["evidence"] + [f"filler-{i}" for i in range(len(p["trust"]["evidence"]) + 1)]
+        p["trust"]["coverage"] = "both feeds complete"
         self.assertEqual(self.score(4, p)["trust_right"], 0)
+
+    def test_trust_reasons_and_top_level_evidence_are_advisory(self):
+        spec, month = first_month(4)
+        p = spec.oracle(month)
+        p["trust"]["reasons"], p["trust"]["evidence"] = [], [f"filler-{i}" for i in range(scoring.TRUST_EVIDENCE_CAP)]
+        self.assertEqual(self.score(4, p)["trust_right"], 1)
+
+    def test_single_member_groups_score_like_plain_findings(self):
+        for k in sets.SETS:
+            spec, month = first_month(k)
+            p = spec.oracle(month)
+            p["findings"] = [dict({x: v for x, v in f.items() if x != "evidence"},
+                                  members=[dict(amount_cents=f["amount_cents"], evidence=f["evidence"])])
+                             for f in p["findings"]]
+            c = self.score(k, p)
+            self.assertEqual((c["found"], c["false_alarms"]), (c["material"], 0), k)
+
+    def test_malformed_group_is_one_false_alarm(self):
+        for k in sets.SETS:
+            spec, month = first_month(k)
+            p = spec.oracle(month)
+            p["findings"].append(dict(p["findings"][0], members="all of them"))
+            p["findings"].append(dict(p["findings"][0], members=[dict(amount_cents=0, evidence=["x"])]))
+            c = self.score(k, p)
+            self.assertEqual((c["found"], c["false_alarms"]), (c["material"], 2), k)
 
     def test_hostile_files_score_as_empty_without_crashing(self):
         import tempfile
@@ -182,7 +209,7 @@ class Formula(unittest.TestCase):
         self.assertIsNone(c1["Q"]); self.assertIsNone(c1["G"])
         self.assertAlmostEqual(scoring.set_score(c1), 100 * (0.35 * .75 + 0.15 * .5 + 0.20 * .25) / 0.70)
 
-    def test_question_spam_earns_nothing(self):
+    def test_question_spam_with_as_many_wasted_as_good_questions_earns_nothing(self):
         # Ask about every candidate row: all real questions plus as many wasted ones, half of them traps.
         t = dict(found=0, missed=10, false_alarms=0, board_found=0, board_total=1, exact=0, closable=1,
                  questions=10, asked=10, unasked=0, over_asked=10, traps_hit=5, guesses=0, trust_right=0, trust_months=1)

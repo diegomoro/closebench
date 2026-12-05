@@ -91,7 +91,8 @@ def _oracle_s3(month):
     keep = ("type", "entity", "accounts", "amount_cents", "direction", "evidence", "cause")
     truth = Path(month) / "truth"
     return dict(findings=[dict({k: t[k] for k in keep}, confidence=1) for t in _read(truth / "differences.json")],
-                unverified=[dict(entity=q["entity"], area=q["area"], reason=q["question"], evidence=q["evidence"])
+                unverified=[dict(entity=q["entity"], area=q["area"], field=q["field"], reason=q["question"],
+                                 evidence=q["evidence"])
                             for q in _read(truth / "open_questions.json")],
                 rebuilt_trial_balance=_read(truth / "trial_balance.json"))
 
@@ -105,7 +106,7 @@ def _oracle_s4(month):
     trust = key["trust"]
     return dict(findings=[report(x) for x in key["differences"]], patterns=[report(x) for x in key["patterns"]],
                 unverified=[{k: q[k] for k in ("entity", "area", "field", "reason", "evidence")} for q in key["open_questions"]],
-                trust={k: trust[k] for k in ("grade", "reasons", "evidence")},
+                trust={k: trust[k] for k in ("grade", "coverage", "pending", "reasons", "evidence")},
                 rebuilt_trial_balance=key["trial_balance"] if trust["closable"] else [])
 
 

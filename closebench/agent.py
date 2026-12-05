@@ -35,7 +35,8 @@ SCORING_EXTRA = {
     3: "A well-aimed client question earns credit. A guess on an item that needs the client's answer, or a question "
        "about something the files already settle, loses it.",
     4: "A well-aimed client question earns credit. A guess on an item that needs the client's answer, or a question "
-       "about something the files already settle, loses it. The trust grade you give the month is also scored.",
+       "about something the files already settle, loses it. The trust grade you give the month is also scored, together "
+       "with the coverage and pending facts you state for it.",
 }
 
 
